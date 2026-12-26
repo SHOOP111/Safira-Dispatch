@@ -95,10 +95,11 @@ Event Session::step(const Controls& input, bool interact) {
 }
 
 Target Session::destination() const {
-    if (run.pin) return {*run.pin, "Map pin", "Right-click the map to clear", true};
+    if (run.pin) return {*run.pin, "Map pin", "Right-click the map to clear", true, Guidance::Pin};
     auto job = jobTarget(run.jobs,city);
     if (run.jobs.car >= 0 && run.player.car != run.jobs.car)
-        return {run.cars.at(run.jobs.car).pos, "Return to your car", job.detail, true};
+        return {run.cars.at(run.jobs.car).pos, "Return to your car", job.detail, true, Guidance::Job};
+    job.guidance = Guidance::Job;
     return job.active ? job : storyTarget(run.story,city);
 }
 

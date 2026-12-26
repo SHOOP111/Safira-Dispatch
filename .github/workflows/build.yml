@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Configure simulation with sanitizers
         run: >-
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSAFIRA_BUILD_GAME=OFF
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie"
           -DCMAKE_EXE_LINKER_FLAGS="-no-pie"
       - name: Compile
@@ -32,3 +32,26 @@ jobs:
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build --output-on-failure
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install X11 and OpenGL development files
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xorg-dev libgl1-mesa-dev libasound2-dev xvfb xauth
+      - name: Configure release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compile desktop code
+        run: cmake --build build --config Release --parallel 4
+      - name: Run native suites
+        run: ctest --test-dir build --build-config Release --output-on-failure

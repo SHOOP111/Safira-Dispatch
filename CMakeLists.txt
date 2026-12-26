@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
+option(SAFIRA_BUILD_GAME "Build the interactive game and desktop renderer" ON)
 
 function(safira_options target)
     if(MSVC)
@@ -21,6 +22,25 @@ add_library(safira_sim
 )
 target_include_directories(safira_sim PUBLIC include)
 safira_options(safira_sim)
+
+if(SAFIRA_BUILD_GAME)
+    include(FetchContent)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+    # raylib 5.5, pinned for reproducible desktop builds.
+    FetchContent_Declare(raylib
+        URL https://github.com/raysan5/raylib/archive/c1ab645ca298a2801097931d1079b10ff7eb9df8.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(raylib)
+    add_library(safira_render
+        src/actors/actors.cpp src/actors/vehicles.cpp src/actors/people.cpp src/actors/portraits.cpp
+        src/architecture/architecture.cpp src/architecture/grade.cpp
+        src/streets/avenues.cpp src/streets/fixtures.cpp src/streets/gardens.cpp src/streets/harbor.cpp
+        src/drive/trails.cpp src/audio/audio.cpp src/ui/lettering.cpp src/ui/ui.cpp
+    )
+    target_link_libraries(safira_render PUBLIC safira_sim raylib)
+    safira_options(safira_render)
+endif()
 
 if(BUILD_TESTING)
     foreach(suite World Drive Jobs Life Audio Story)

@@ -124,10 +124,12 @@ void populate(const City&, Life&);
 void live(const City&, Life&, const Player&, const std::vector<Car>&, float seconds, float dt, bool horn);
 bool greenLight(int column, int row, bool eastWest, float seconds);
 
+enum class Guidance { Story, Job, Pin };
 struct Target {
     Vec pos{};
     std::string title, detail;
     bool active{};
+    Guidance guidance{Guidance::Story};
 };
 struct Talk {
     std::string speaker, text;
