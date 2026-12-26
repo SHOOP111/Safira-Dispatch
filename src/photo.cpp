@@ -25,8 +25,8 @@ void Photo::resetPose() {
     focus_ = original_.focus;
     azimuth_ = std::atan2(forward.y,forward.x);
     elevation_ = std::atan2(height,length(forward));
-    arm_ = std::sqrt(lengthSq(forward) + height*height);
-    width_ = 2*arm_*aspect*std::tan(camera.fovy*degree/2);
+    const float arm = std::sqrt(lengthSq(forward) + height*height);
+    width_ = 2*arm*aspect*std::tan(camera.fovy*degree/2);
     moved_ = panned_ = false;
 }
 
@@ -64,16 +64,14 @@ View Photo::frame(float realSeconds, float dt) {
     // Stop the camera above the tallest roofs, then use a longer lens for
     // close-ups. Keep the width at the target plane exact as the arm moves.
     const float down = std::sin(elevation_), along = std::cos(elevation_);
-    const float minArm = 31.5f/down;
+    const float minArm = 41.5f/down;
     const float wideArm = width_/(2*aspect*std::tan(17.5f*degree));
-    const float wanted = std::max(minArm,wideArm);
-    arm_ += (wanted-arm_)*(1-std::exp(-10*dt));
-    arm_ = std::max(arm_,wideArm);
-    const float slope = width_/(2*aspect*arm_);
+    const float arm = std::max(minArm,wideArm);
+    const float slope = width_/(2*aspect*arm);
     const float height = original_.camera.target.y;
-    const Vec eye = focus_ - forward*(along*arm_);
+    const Vec eye = focus_ - forward*(along*arm);
     view.camera.target = {focus_.x,height,focus_.y};
-    view.camera.position = {eye.x,height + down*arm_,eye.y};
+    view.camera.position = {eye.x,height + down*arm,eye.y};
     view.camera.up = {0,1,0};
     view.camera.fovy = 2*std::atan(slope)/degree;
 
@@ -81,8 +79,9 @@ View Photo::frame(float realSeconds, float dt) {
     // At shallow angles the far pavement extends well beyond half the width.
     const float depth = view.camera.position.y/(down-along*slope);
     const float across = depth*slope*aspect;
-    const float ahead = depth*(along+down*slope)-arm_*along;
-    view.radius = std::max(32.0f, std::sqrt(across*across + ahead*ahead)+8);
+    const float ahead = depth*(along+down*slope)-arm*along;
+    // Keep foreground towers in range even when a tight crop hides their bases.
+    view.radius = std::max(36.0f, std::sqrt(across*across + ahead*ahead)+8);
     return view;
 }
 

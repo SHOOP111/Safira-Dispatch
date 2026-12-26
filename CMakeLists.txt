@@ -67,7 +67,7 @@ if(SAFIRA_BUILD_GAME)
 endif()
 
 if(BUILD_TESTING)
-    foreach(suite World Drive Jobs Life Audio Story Session Save)
+    foreach(suite World Drive Jobs Life Audio Story Session Save Durability)
         string(TOLOWER "${suite}" stem)
         configure_file(tests/main.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp" @ONLY)
         add_executable(test_${stem} "tests/${stem}.cpp" "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp")

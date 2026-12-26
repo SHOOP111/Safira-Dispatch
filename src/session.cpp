@@ -72,7 +72,7 @@ Event Session::step(const Controls& input, bool interact) {
     auto& p = run.player;
     ++run.ticks;
     const float seconds = run.seconds();
-    live(city, life, p, run.cars, seconds, tick, input.horn);
+    live(city, life, p, run.cars, seconds, tick, p.car >= 0 && input.horn);
     e.motion = movePlayer(city, p, run.cars, life, input, conditions(seconds).wet, tick);
     if (run.pin && distance(*run.pin, p.pos) < 4.0f) {
         run.pin.reset();

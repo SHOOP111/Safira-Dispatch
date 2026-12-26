@@ -137,7 +137,7 @@ inline void drum(Vec p, float r0, float r1, float lo, float hi, Color tint, int 
     taper(p,p,r0,r1,lo,hi,tint,count);
 }
 
-enum class Kind { Palm, Cypress, Orange, FlowerPot, Lantern, Signal, Bench, FruitCart, Fountain };
+enum class Kind { Palm, Cypress, Orange, FlowerPot, Lantern, Signal, Bench, FruitCart, Bicycle, Fountain };
 struct Prop {
     Kind kind{};
     Vec p{};

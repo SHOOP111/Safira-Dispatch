@@ -116,10 +116,9 @@ Vec radial(int index, int sides) {
     return 480%sides==0 ? circle[index*(480/sides)] : direction(index*2*pi/sides);
 }
 
-// Camera roll is zero. Reject a parcel if its entire bounding box lies above
-// or below the vertical field of view. Horizontal culling uses View::radius
-// so that the projection also works for offscreen captures of any aspect.
-struct VerticalField {
+// Reject only parcels entirely outside a plane. The regular and orbit
+// cameras both use a level horizon and the same 16:9 render texture.
+struct Frustum {
     struct Plane {
         Vec normal{};
         float y{};
@@ -129,9 +128,9 @@ struct VerticalField {
             return dot(normal,corner-eye)+y*((y>0 ? height : 0.f)-eyeHeight)<0;
         }
     };
-    Plane above, below;
+    Plane above, below, west, east;
 
-    explicit VerticalField(const Camera3D& camera) {
+    explicit Frustum(const Camera3D& camera) {
         if (camera.projection!=CAMERA_PERSPECTIVE || camera.fovy<=0) return;
         const Vec axis{camera.target.x-camera.position.x,camera.target.z-camera.position.z};
         const float dz=length(axis), dy=camera.target.y-camera.position.y;
@@ -140,9 +139,14 @@ struct VerticalField {
         const Vec up=axis*(-dy/dz);
         above={axis*slope-up,dy*slope-dz};
         below={axis*slope+up,dy*slope+dz};
+        const Vec across=right(axis)*(std::sqrt(dz*dz+dy*dy)/dz);
+        const float horizontal=slope*(16.f/9.f);
+        west={axis*horizontal+across,dy*horizontal};
+        east={axis*horizontal-across,dy*horizontal};
     }
     bool excludes(Rect r, float height, Vec eye, float eyeHeight) const {
-        return above.excludes(r,height,eye,eyeHeight) || below.excludes(r,height,eye,eyeHeight);
+        return above.excludes(r,height,eye,eyeHeight) || below.excludes(r,height,eye,eyeHeight)
+            || west.excludes(r,height,eye,eyeHeight) || east.excludes(r,height,eye,eyeHeight);
     }
 };
 
@@ -202,6 +206,22 @@ class Architecture {
     }
     void box(Frame f, float w, float d, float lo, float hi, Color col) const {
         box(f,w,d,lo,hi,col,light(col,1.09f));
+    }
+    // Moldings and contact shadows need only a narrow rim. Filling every
+    // floor slab would shade the whole footprint again at every storey.
+    void rim(Lot l, float extra, float lo, float hi, Color col) const {
+        if (lo>=cap) return;
+        const float y=std::min(hi,cap);
+        const Color lid=lo==hi ? col : light(col,1.09f);
+        for (int side=0; side<4; ++side,l=l.turn()) {
+            const Frame edge=l.front();
+            const float half=l.w*.5f;
+            const Frame outside=edge.shift(0,extra);
+            if (lo<hi && visible(outside))
+                panel(outside,l.w+2*extra,lo,y,faceColor(col,outside.z));
+            quad(lid,{outside.at(-half-extra),y},{outside.at(half+extra),y},
+                     {edge.at(half),y},{edge.at(-half),y});
+        }
     }
     // A regular tapered drum. The same sample points are used for the next
     // ring, so stacked domes have unbroken joints even at very low facet counts.
@@ -285,11 +305,13 @@ void Architecture::shadow(Rect r, float h) const {
     const Vec sw{r.x,r.y+r.h}, se{r.x+r.w,r.y+r.h}, ne{r.x+r.w,r.y};
     const Vec cast=Vec{.48f,.32f}*h;
     const Color penumbra=glaze(rgb(0x2b233f),65.f*(1.f-.54f*view.night-.22f*view.wet));
-    constexpr float y=.046f;
+    // Street paint is drawn without depth writes, tire tracks are at .043.
+    constexpr float y=.026f;
     quad(penumbra,{sw,y},{sw+cast,y},{se+cast,y},{se,y});
     quad(penumbra,{se,y},{se+cast,y},{ne+cast,y},{ne,y});
-    top({r.center()},r.w+.82f,r.h+.82f,.049f,glaze(ink,47.f));
-    top({r.center()},r.w+.36f,r.h+.36f,.052f,glaze(ink,72.f));
+    const Lot l{{r.center()},r.w,r.h};
+    rim(l,.41f,.031f,.031f,glaze(ink,47.f));
+    rim(l,.18f,.036f,.036f,glaze(ink,72.f));
 }
 
 void Architecture::arch(Frame f, float w, float lo, float hi, Color col, int segments) const {
@@ -446,16 +468,16 @@ void Architecture::frontage(Lot l, const Building& b, const Paint& p, float h) c
     const Color textile = b.site==Site::TeaHouse ? jade : textiles[(key/19)%5];
 
     box(l.f,l.w,l.d,0,h,p.wall,p.roof);
-    box(l.f,l.w+.17f,l.d+.17f,0,.49f,light(p.accent,.74f));
-    box(l.f,l.w+.2f,l.d+.2f,.49f,.62f,p.trim);
+    rim(l,.085f,0,.49f,light(p.accent,.74f));
+    rim(l,.10f,.49f,.62f,p.trim);
     for (int level=1; level<levels; ++level) {
         const float y=level*storey;
         if (cap <= y-.26f) break;
-        box(l.f,l.w+.32f,l.d+.32f,y-.27f,y-.13f,light(p.wood,.82f));
-        box(l.f,l.w+.45f,l.d+.45f,y-.13f,y+.04f,p.trim);
+        rim(l,.16f,y-.27f,y-.13f,light(p.wood,.82f));
+        rim(l,.225f,y-.13f,y+.04f,p.trim);
     }
-    box(l.f,l.w+.3f,l.d+.3f,h-.41f,h-.22f,p.wood);
-    box(l.f,l.w+.51f,l.d+.51f,h-.22f,h+.02f,p.trim);
+    rim(l,.15f,h-.41f,h-.22f,p.wood);
+    rim(l,.255f,h-.22f,h+.02f,p.trim);
 
     for (int side=0; side<4; ++side,l=l.turn()) {
         const Frame a=l.front();
@@ -722,11 +744,11 @@ void Architecture::mosque(Lot l, const Building& b, const Paint& p) const {
     const float h=b.height;
     const float aisle=h*.67f;
     box(f,l.w,l.d,0,aisle,limestone);
-    box(f,l.w+.36f,l.d+.36f,0,.49f,light(sandstone,.8f));
-    box(f,l.w+.24f,l.d+.24f,.49f,.81f,jade);
-    box(f,l.w+.26f,l.d+.26f,aisle-.88f,aisle-.39f,blue);
-    box(f,l.w+.52f,l.d+.52f,aisle-.4f,aisle-.12f,turquoise);
-    box(f,l.w+.79f,l.d+.79f,aisle-.12f,aisle,chalk);
+    rim(l,.18f,0,.49f,light(sandstone,.8f));
+    rim(l,.12f,.49f,.81f,jade);
+    rim(l,.13f,aisle-.88f,aisle-.39f,blue);
+    rim(l,.26f,aisle-.4f,aisle-.12f,turquoise);
+    rim(l,.395f,aisle-.12f,aisle,chalk);
     terrace(l,aisle,p,true);
 
     for (int side=0; side<4; ++side,l=l.turn()) {
@@ -1263,7 +1285,7 @@ void Architecture::section(Lot l, const Building& b, const Paint& p, float y) co
 }
 
 void Architecture::city(const City& city) {
-    const VerticalField field(view.camera);
+    const Frustum field(view.camera);
     // Signs and awnings are two-sided. The world pass restores culling.
     rlDisableBackfaceCulling();
     rlBegin(RL_QUADS);
@@ -1285,8 +1307,8 @@ void Architecture::city(const City& city) {
             for (float side : {-1.f,1.f}) {
                 const Vec base{r.center().x+side*(r.w*.5f-2.34f),r.y+r.h-2.37f};
                 const Vec a=base+lightDir*8.f, end=base+lightDir*21.f;
-                top({(a+end)*.5f,-right(axis),axis},2.53f,distance(a,end),.047f,shadeCast);
-                disk(end,1.38f,.048f,shadeCast);
+                top({(a+end)*.5f,-right(axis),axis},2.53f,distance(a,end),.028f,shadeCast);
+                disk(end,1.38f,.029f,shadeCast);
             }
         }
         const float elevation=b.height+(b.site==Site::Count ? 6.f : 16.f);

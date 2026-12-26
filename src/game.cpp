@@ -18,7 +18,7 @@ Game::Game(std::filesystem::path file, bool sound) : file_(std::move(file)), sav
 void Game::notify(std::string message, Cue cue) {
     ui.toast = std::move(message);
     expires_ = now_ + 3.4f;
-    audio_.play(cue);
+    if (!muted_) audio_.play(cue);
 }
 
 bool Game::checkpoint(bool manual) {
@@ -219,8 +219,8 @@ void Game::choose() {
 void Game::menu(const Input& in) {
     const auto screen = ui.screen;
     if (in.back || (screen == Screen::Map && in.map) || (screen == Screen::Jobs && in.board) ||
-        (screen == Screen::Journal && in.journal) || (screen == Screen::Fleet && in.fleet) ||
-        (screen == Screen::Guide && in.guide) || (screen == Screen::Photo && in.photo)) {
+        (screen == Screen::Journal && in.journal) || (screen == Screen::Fleet && in.fleet && !in.horizontal) ||
+        (screen == Screen::Guide && in.guide && !in.horizontal) || (screen == Screen::Photo && in.photo)) {
         audio_.play(Cue::Back);
         if (confirmation_ >= 0) { confirmation_ = -1; ui.text.clear(); return; }
         if (screen == Screen::Title) { ui.selected = int(ui.options.size())-1; return; }
@@ -267,7 +267,7 @@ void Game::menu(const Input& in) {
     if (!delta && in.wheel != 0) delta = in.wheel < 0 ? 1 : -1;
     ui.selected = (ui.selected + delta + count) % count;
     if (before != ui.selected) {
-        audio_.play(Cue::Click);
+        if (pages || !in.click) audio_.play(Cue::Click);
         if (confirmation_>=0) { ui.text.clear(); confirmation_=-1; }
     }
     if (in.accept || (in.click && hit>=0)) choose();
@@ -320,9 +320,9 @@ void Game::frame(const Input& in, float dt) {
         audio_.setVolume(muted_ ? 0 : 1);
         notify(!audio_.ready() ? "Audio unavailable" : muted_ ? "Sound muted" : "Sound on");
     }
-    if (active_ && in.save) checkpoint(true);
     if (ui.screen == Screen::Play) tickWorld(in,dt);
     else menu(in);
+    if (active_ && in.save) checkpoint(true);
 
     const auto& r = session.run;
     const float time = active_ ? r.seconds() : std::fmod(now_,90.f);

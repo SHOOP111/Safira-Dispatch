@@ -185,6 +185,42 @@ void fruitCart(const Prop& item, bool fine) {
     drum(peak,.083f,0,2.43f,2.59f,brass,6);
 }
 
+void bicycle(const Prop& item, bool fine) {
+    const Frame f{item.p,item.axis};
+    // Wheels lie in the vertical plane of the frame. Give the rubber real
+    // width so the tires still read in steep, overhead photos.
+    const auto at = [&f](Vec p, float z = 0) { return xyz(f(p.x,z),p.y); };
+    const auto tube = [&at](Vec a, Vec b, float w, Color c) {
+        const Vec v = right(unit(b-a))*w;
+        quad(at(a-v),at(a+v),at(b+v),at(b-v),c);
+        quad(at(a,-w),at(a,w),at(b,w),at(b,-w),c);
+    };
+    constexpr Vec rear{-.61f,.39f}, front{.61f,.39f}, gear{-.11f,.35f};
+    constexpr Vec stem{.48f,.94f}, saddle{-.27f,.91f};
+    for (const Vec hub : {rear,front}) {
+        const int edges = fine ? 16 : 8;
+        for (int i = 0; i < edges; ++i) {
+            const Vec a = radial(i,edges), b = radial(i+1,edges);
+            const Vec p = hub+a*.35f, q = hub+b*.35f;
+            quad(at(p,-.045f),at(q,-.045f),at(q,.045f),at(p,.045f),iron);
+            quad(at(p),at(q),at(hub+b*.281f),at(hub+a*.281f),iron);
+            if (fine && i%2 == 0) tube(hub,hub+a*.299f,.009f,brass);
+        }
+    }
+    tube(rear,gear,.037f,enamel);
+    tube(rear,saddle,.036f,enamel);
+    tube(saddle,gear,.038f,clay);
+    tube(saddle,stem,.04f,clay);
+    tube(gear,stem,.037f,enamel);
+    tube(front,stem,.036f,enamel);
+    tube(stem,{.46f,1.16f},.035f,iron);
+    box(f(.46f,0),.078f,.59f,1.13f,1.21f,iron,f.x);
+    box(f(-.27f,0),.29f,.19f,.929f,1.02f,bark,f.x);
+    box(f(-.69f,0),.46f,.46f,.764f,.852f,enamel,f.x);
+    box(f(-.69f,0),.41f,.4f,.852f,1.23f,brass,f.x);
+    box(f(-.69f,0),.093f,.416f,.854f,1.244f,bone,f.x);
+}
+
 void lantern(const Scene& scene, const Prop& item, bool fine) {
     const Vec p = item.p;
     drum(p,.27f,.193f,0,.46f,iron,6);
@@ -328,6 +364,10 @@ void propShadows(const Scene& scene) {
             patch(p+sunCast*.68f,2.67f,1.04f,.043f,shade,item.axis);
             disc(p-.83f*item.axis+sunCast*2.16f,.74f,.74f,.043f,shade);
             break;
+        case Kind::Bicycle:
+            patch(p+sunCast*.55f,1.97f,.33f,.043f,shade,item.axis);
+            patch(p-.69f*item.axis+sunCast, .48f,.46f,.043f,shade,item.axis);
+            break;
         case Kind::Fountain:
             disc(p+sunCast*.63f,3.15f,3.08f,.043f,shade,8);
             break;
@@ -345,6 +385,7 @@ void props(const Scene& scene) {
         case Kind::FlowerPot: pot(item,fine); break;
         case Kind::Bench: bench(item); break;
         case Kind::FruitCart: fruitCart(item,fine); break;
+        case Kind::Bicycle: bicycle(item,fine); break;
         case Kind::Lantern: lantern(scene,item,fine); break;
         case Kind::Signal: trafficLight(item); break;
         case Kind::Fountain: fountain(scene,item.p); break;

@@ -58,10 +58,13 @@ void gulls(const Scene& scene, bool shadows) {
 
 void swells(const Scene& scene) {
     const float t = scene.v.realSeconds;
-    for (int row = 0; row < 20; ++row) {
+    const float reach = scene.v.radius+12.f;
+    const int first = static_cast<int>(std::floor((scene.v.focus.x-reach)/10));
+    const int last = static_cast<int>(std::ceil((scene.v.focus.x+reach)/10));
+    const int rows = static_cast<int>(std::ceil((scene.v.focus.y+reach-quay)/6));
+    for (int row = 0; row < rows; ++row) {
         const float d = row*6.f;
-        if (quay+d > scene.v.focus.y+scene.v.radius+11) break;
-        for (int i = -12; i < 84; ++i) {
+        for (int i = first; i <= last; ++i) {
             const Vec p{i*10.f,quay+d+3};
             if (!scene.visible(p,10)) continue;
             const unsigned key = seed(i,row);
@@ -75,7 +78,8 @@ void swells(const Scene& scene) {
             tri(xyz(b,sea),xyz(c,sea),xyz(m,sea),tone(tint,.95f+.07f*glint));
             tri(xyz(c,sea),xyz(e,sea),xyz(m,sea),tone(tint,1.f-.09f*glint));
             tri(xyz(e,sea),xyz(a,sea),xyz(m,sea),tone(tint,1.08f-.07f*glint));
-            for (int j = 0; j < 4; ++j) {
+            const int highlights = scene.close(p) ? 4 : 2;
+            for (int j = 0; j < highlights; ++j) {
                 const float u = 4.f*random01(key+763u*j);
                 const Vec q = p+Vec{u*2-4,.62f*std::sin(phase)+j*1.28f-2.03f};
                 const float k = .5f+.5f*std::sin(phase*2.f+j);
@@ -153,6 +157,66 @@ void hills(const Scene& scene, Frame f) {
         box(p,6,.54f,0,.78f,sandstone,f.x);
         box(p,6,.67f,.78f,.89f,bone,f.x);
         box(p+f.x*2.75f,.64f,.75f,0,1.14f,clay,f.x);
+    }
+}
+
+// Outside the harbor walls, the two ends of the promenade give way to
+// irregular shelves of stone. They also close the drop to the lower sea plane
+// when the camera looks back toward land from over the water.
+void headlands(const Scene& scene, float side) {
+    const float start = side < 0 ? 0.f : extent;
+    if (std::abs(start-scene.v.focus.x) > scene.v.radius+18) return;
+    const float t = scene.v.realSeconds;
+    constexpr Color stone{174,147,117,255};
+    Vec old{start,quay};
+    for (int i = 0; i < 17; ++i) {
+        const unsigned key = seed(i+1,side < 0 ? 84 : 129);
+        const Vec next{start+side*(i+1)*10.f,quay+3.1f+10.f*random01(key)};
+        if (!scene.visible(old,18)) break;
+        const Vec highA{old.x,quay-1.52f}, highB{next.x,quay-1.52f};
+        const Vec a = old+Vec{0,1.7f}, b = next+Vec{0,1.7f};
+        const float k = random01(key+96u);
+        flat(highA,highB,next,old,.012f,tone(stone,1.f+.15f*k));
+        quad(xyz(old,.012f),xyz(next,.012f),xyz(b,sea),xyz(a,sea),tone(stone,.68f+.14f*k));
+        const Vec crest{0,.36f+.17f*std::sin(t*1.42f+i)};
+        flat(a,b,b+crest,a+crest,sea+.04f,opacity(foam,157));
+        const Vec rock = (a+b)*.5f+Vec{0,1.2f+3.f*random01(key+795u)};
+        taper(rock,rock+Vec{.41f,.33f},1.65f+k,.56f+k,sea,sea+1.54f*k+.07f,tone(stone,.93f),6);
+        old = next;
+    }
+}
+
+void ferry(const Scene& scene) {
+    // The channel lies beyond the end of Customs Bridge.
+    constexpr float spacing = 296;
+    const float progress = std::fmod(2.93f*scene.v.realSeconds+89.f,spacing);
+    const float y = sea+.89f+.06f*std::sin(scene.v.realSeconds*1.56f);
+    for (int i = -1; i < 4; ++i) {
+        const Frame f{{progress+spacing*i,quay+69}};
+        if (!scene.visible(f.p,24)) continue;
+        box(f.p,12,4.46f,sea,y,enamel);
+        box(f.p,12.3f,4.53f,y,y+.26f,bone);
+        for (float side : {-1.f,1.f}) {
+            const Vec bow = f(8.83f,0);
+            wall(f(6,2.23f*side),bow,sea,y,enamel);
+            wall(f(6.15f,2.26f*side),bow,y,y+.26f,bone);
+            tri(xyz(bow,y+.26f),xyz(f(6.15f,side*2.26f),y+.26f),xyz(f(6.15f,0),y+.26f),bone);
+            const float s = .58f*std::sin(scene.v.realSeconds*2.61f+side);
+            flat(f(8.86f,0),f(-14.3f,side*(4.66f+s)),f(-3.78f,side*3.37f),f(6,2.35f*side),
+                 sea+.025f,opacity(foam,119));
+            stroke(f(-7,side*1.81f),f(-19.4f,side*(2.22f+s)),.34f,sea+.044f,opacity(foam,103));
+        }
+        box(f.p,9.2f,3.64f,y+.26f,y+1.66f,bone);
+        box(f.p,9.31f,3.73f,y+.91f,y+1.57f,iron);
+        box(f.p,9.76f,4.05f,y+1.66f,y+1.89f,clay);
+        box(f(2.67f,0),2.7f,3.25f,y+1.89f,y+3.05f,iron);
+        box(f(2.67f,0),2.96f,3.55f,y+3.05f,y+3.31f,bone);
+        for (float side : {-1.f,1.f}) {
+            const Vec p = f(-2.81f,side*.92f);
+            drum(p,.53f,.41f,y+1.89f,y+3.79f,brass,6);
+            drum(p,.46f,.46f,y+3.72f,y+4.02f,iron,6);
+            drum(f(3.93f,side*1.42f),.23f,.23f,y+3.32f,y+3.49f,side > 0 ? brass : clay,6);
+        }
     }
 }
 
@@ -256,6 +320,8 @@ void coastline(Scene& scene) {
 void seafront(const Scene& scene) {
     for (const auto& f : borders) hills(scene,f);
     if (scene.v.focus.y+scene.v.radius < quay-9) return;
+    for (float side : {-1.f,1.f}) headlands(scene,side);
+    ferry(scene);
     gulls(scene,false);
     for (int i = 0; i < static_cast<int>(extent/6); ++i) {
         const Vec p{3.f+i*6.f,quay};

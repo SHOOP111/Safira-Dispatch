@@ -32,11 +32,13 @@ void ribbon(Vec a, Vec b, float from, float to, Color color, float startAlpha) {
 
 void shower(const View& v, const Player& player, float rain, Color drop) {
     const auto& cam = v.camera;
-    const Vec forward = unit({cam.target.x-cam.position.x,cam.target.z-cam.position.z});
-    const Vec across = right(forward);
     const Vec relative = v.focus-Vec{extent*.5f,extent*.5f};
-    const Vec pan{dot(relative,across),-.79f*dot(relative,forward)};
-    const Vec travel{dot(player.vel,across),-.79f*dot(player.vel,forward)};
+    // Rotating this offset around the city center would send nearby drops
+    // racing across an orbit shot. Drift with the focus, independent of yaw.
+    const Vec pan{relative.x,.79f*relative.y};
+    const Vec forward = unit({cam.target.x-cam.position.x,cam.target.z-cam.position.z});
+    const Vec travel = v.cutaway ?
+        Vec{dot(player.vel,right(forward)),-.79f*dot(player.vel,forward)} : Vec{};
     const float t = v.realSeconds;
     const float gust = std::sin(.72f*t);
     const float wind = 92.f+34.f*std::cos(.72f*t);
@@ -69,6 +71,9 @@ void streetSplashes(const View& v, float rain, Color water) {
     const int cells = std::clamp(static_cast<int>(v.radius/size)+1,4,18);
     constexpr float clearance = 2.8f;
     const Vec eye{v.camera.position.x,v.camera.position.z};
+    const Vec look = v.focus-eye;
+    const float elevation = v.camera.position.y-v.camera.target.y;
+    const float squash = std::clamp(elevation/std::sqrt(lengthSq(look)+elevation*elevation),.46f,.98f);
     const float rayHeight = std::min(1.f,15.f/std::max(1.f,v.camera.position.y));
     const float scale = std::clamp(52.f/std::max(1.f,v.radius),.62f,1.16f);
     for (int row = cy-cells; row <= cy+cells; ++row) {
@@ -81,6 +86,7 @@ void streetSplashes(const View& v, float rain, Color water) {
             const Vec p{(col+streets::random01(hit))*size,
                         (row+streets::random01(hit^0xa821u))*size};
             if (!onRoad(p) || lengthSq(p-v.player) < clearance*clearance) continue;
+            if (dot(look,p-eye)+v.camera.position.y*elevation <= 1) continue;
             const float dx = std::abs(std::remainder(p.x-margin,pitch));
             const float dy = std::abs(std::remainder(p.y-margin,pitch));
             if (std::min(dx,dy) > 3.96f) continue;
@@ -98,7 +104,7 @@ void streetSplashes(const View& v, float rain, Color water) {
             Vec a = center+Vec{radius,0};
             for (int i = 1; i <= 10; ++i) {
                 const Vec u = streets::radial(i,10);
-                const Vec b = center+Vec{radius*u.x,radius*.54f*u.y};
+                const Vec b = center+Vec{radius*u.x,radius*squash*u.y};
                 const float fade = (i < 6) ? alpha : alpha*.52f;
                 ribbon(a,b,.45f,.45f,streets::opacity(water,fade),fade);
                 a = b;

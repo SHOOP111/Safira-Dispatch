@@ -13,6 +13,7 @@ struct UiState {
     Screen screen{Screen::Title};
     int selected{};                // zero-based menu index
     int scroll{};                  // journal lines from top
+    int mapSelection{-1};          // Site index, or -1 to use mouse hover
     float realSeconds{};           // keeps UI animation independent of the game clock
     Vec mouse{};
     std::string heading, text, hint, toast;

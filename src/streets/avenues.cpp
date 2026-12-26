@@ -141,7 +141,9 @@ void planters(Scene& scene, Frame f, District id, unsigned key, Color tile) {
         add(Kind::Bench,36.38f);
     }
     if (key%4 != 0) add(Kind::FlowerPot,43.6f);
-    if (key%4 == 1 && !arid) add(Kind::Bench,22.87f);
+    const bool courier = id == District::Civic || id == District::University;
+    if (courier && key%3 == 0) add(Kind::Bicycle,22.87f);
+    else if (key%4 == 1 && !arid) add(Kind::Bench,22.87f);
 }
 
 void sidewalk(Scene& scene, Frame f, unsigned key) {

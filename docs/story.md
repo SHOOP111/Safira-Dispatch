@@ -10,6 +10,12 @@ Open Layla's journal with **Tab**. The newest entry gives her next step. Earlier
 
 You can take [dispatch jobs](jobs.md) between conversations. Finish or release a booked job before resuming the story. You can keep working and exploring after the final receipt is filed.
 
+## City guide
+
+Press **I** while exploring or on the pause screen. Use **Left** and **Right** or the mouse wheel to turn the pages. Press **Esc** or **I** to return.
+
+Six illustrated stops introduce the sabil, waqf, sadaqah, masjid, amanah and shura through Layla's memories of Safira. Look for the white thread at Sesame Bakery and the spare chair at City Council. You can read every page before your first delivery without spoiling the mystery.
+
 ## Words Layla uses
 
 | Word | Meaning in Safira |
