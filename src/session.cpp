@@ -81,11 +81,14 @@ Event Session::step(const Controls& input, bool interact) {
 
     const int before = p.money;
     const bool onDuty = run.jobs.active();
+    const int previousStep = run.jobs.step;
+    const auto discovered = run.jobs.discoveries;
     auto result = updateJobs(run.jobs, city, p, run.cars, tick, interact && onDuty);
     if (!result.empty()) {
         e.message = std::move(result);
         e.earned = p.money > before;
-        e.checkpoint = true;
+        e.checkpoint = onDuty != run.jobs.active() || previousStep != run.jobs.step ||
+                       discovered != run.jobs.discoveries;
     }
     if (interact && !onDuty && lengthSq(p.vel)<=16.0f && beginStory(run.story, city, p)) {
         run.pin.reset();

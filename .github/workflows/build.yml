@@ -55,3 +55,8 @@ jobs:
         run: cmake --build build --config Release --parallel 4
       - name: Run native suites
         run: ctest --test-dir build --build-config Release --output-on-failure
+      - name: Stream sound through a virtual ALSA device
+        if: runner.os == 'Linux'
+        run: |
+          printf 'pcm.!default { type null }\n' > "$RUNNER_TEMP/safira-alsa.conf"
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/safira-alsa.conf" timeout 40s ./build/test_device

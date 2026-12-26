@@ -18,7 +18,7 @@ endfunction()
 add_library(safira_sim
     src/world/city.cpp src/world/navigation.cpp
     src/drive/drive.cpp src/jobs/jobs.cpp src/life/life.cpp
-    src/audio/mixer.cpp src/story/story.cpp src/session.cpp
+    src/audio/mixer.cpp src/story/story.cpp src/session.cpp src/save.cpp
 )
 target_include_directories(safira_sim PUBLIC include)
 safira_options(safira_sim)
@@ -40,10 +40,17 @@ if(SAFIRA_BUILD_GAME)
     )
     target_link_libraries(safira_render PUBLIC safira_sim raylib)
     safira_options(safira_render)
+
+    if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(Threads REQUIRED)
+        add_executable(test_device tests/device.cpp)
+        target_link_libraries(test_device PRIVATE safira_render Threads::Threads)
+        safira_options(test_device)
+    endif()
 endif()
 
 if(BUILD_TESTING)
-    foreach(suite World Drive Jobs Life Audio Story)
+    foreach(suite World Drive Jobs Life Audio Story Session Save)
         string(TOLOWER "${suite}" stem)
         configure_file(tests/main.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp" @ONLY)
         add_executable(test_${stem} "tests/${stem}.cpp" "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp")
