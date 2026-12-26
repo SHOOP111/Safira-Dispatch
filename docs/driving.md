@@ -1,6 +1,6 @@
 # Layla's guide to the shared fleet
 
-Press **F** at Safira Dispatch to take the teal compact. It faces east. Ease away from the curb with **W** and tap **A** to join the right-hand lane. The camera keeps north at the top of the screen, so **A** and **D** always turn the car to the driver's left and right.
+Press **F** at Safira Dispatch to take the teal compact. It faces east. Ease away from the curb with **W** and tap **A** to join the right-hand lane. The camera keeps north at the top of the screen. **A** and **D** steer left and right from the driver's seat. When backing up, the nose swings the opposite way.
 
 ## Pick a car
 
@@ -23,7 +23,7 @@ The figures below are for an undamaged car on a dry road, before upgrades. Accel
 
 Watch the crossings as you turn. The car brakes automatically for walkers in its path, including when reversing. **H** sounds the horn. Give people time to finish crossing before you pull away.
 
-## Share the cars
+## Using the co-op's cars
 
 Each [landmark](city.md) starts with a car parked near its entrance. Look for the **F** prompt beside a parked car. Drivers in passing traffic keep their own vehicles.
 

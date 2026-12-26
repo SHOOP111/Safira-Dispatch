@@ -204,6 +204,25 @@ void purchases(const City& city) {
     CHECK(s.menu()[7].enabled);
 }
 
+void brokeDriver(const City& city) {
+    Shift s(city);
+    s.driver.money = 0;
+    for (auto& car : s.cars) car.damage = 1;
+    s.choose(1);
+    s.arrive();
+    CHECK(s.jobs.step == 0 && !s.menu()[6].enabled);
+    s.choose(2);
+    // A failed pickup with no repair budget must have a way out. Passenger
+    // work requires neither a deposit nor a minimum vehicle condition.
+    s.choose(0);
+    s.arrive();
+    s.arrive();
+    CHECK(s.jobs.completed == 1 && s.jobs.perfect == 0);
+    CHECK(s.menu()[6].enabled);
+    s.choose(6);
+    CHECK(s.cars[0].damage == 0 && s.driver.money >= 0);
+}
+
 void cityTrail(const City& city) {
     Shift s(city);
     s.driver.car = -1;
@@ -389,6 +408,7 @@ void testJobs() {
     fragile(city);
     rally(city);
     purchases(city);
+    brokeDriver(city);
     cityTrail(city);
     generatedOffers(city);
     saveValidation(city);
