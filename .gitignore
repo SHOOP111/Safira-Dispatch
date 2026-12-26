@@ -1,0 +1,14 @@
+/build*/
+/out/
+/dist/
+/artifacts/
+/.cache/
+.vs/
+.idea/
+*.user
+*.sav
+*.sav.*
+*.pdb
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db
