@@ -169,6 +169,56 @@ void impacts() {
     CHECK(edge.run().impact > 0 && edge.player.pos.x <= extent - 2.25f);
 }
 
+void highSpeedCorner() {
+    Road r;
+    Car& coupe = r.cars[0];
+    coupe.model = Model::Coupe;
+    coupe.yaw = pi/4;
+    r.player.engine = 3;
+    coupe.vel = direction(coupe.yaw)*(carSpec(coupe.model).topSpeed*1.18f);
+    r.input.move.y = -1;
+    r.city.buildings.push_back({{start.x+2.5f,start.y-8,6,16}});
+    r.city.buildings.push_back({{start.x-8,start.y+2.5f,10.5f,6}});
+    CHECK(r.run().impact > 0.9f);
+    const float reach = (carSpec(coupe.model).length + carSpec(coupe.model).width)
+                        * std::cos(pi/4)/2;
+    CHECK(coupe.pos.x + reach <= start.x+2.5f);
+    CHECK(coupe.pos.y + reach <= start.y+2.5f);
+    CHECK(coupe.vel.x <= 0 && coupe.vel.y <= 0);
+    CHECK(coupe.damage > 0 && coupe.damage < 0.6f);
+    r.input.move.y = 1;
+    r.run(60);
+    CHECK(coupe.pos.x < start.x && coupe.pos.y < start.y);
+}
+
+void emergencyStops() {
+    // The walker would miss the front bumper but cross into the rear quarter.
+    Road coupe(41.3f);
+    coupe.cars[0].model = Model::Coupe;
+    coupe.player.engine = 3;
+    coupe.life.people.push_back({start + Vec{15,2.35f}, {0,-2.6f}});
+    coupe.input.move.y = -1;
+    CHECK(coupe.run().impact == 0 && coupe.cars[0].braking);
+    CHECK(coupe.player.vel.x < 30 && coupe.cars[0].damage == 0);
+
+    Road reverse(-8);
+    const Vec behind = start + Vec{-3.5f,0};
+    reverse.life.people.push_back({behind});
+    reverse.input.move.y = 1;
+    reverse.run(90);
+    CHECK(reverse.player.pos.x >= behind.x + 2.8f && reverse.cars[0].braking);
+    CHECK(length(reverse.player.vel) < 0.1f && reverse.cars[0].damage == 0);
+    reverse.input.move.y = -1;
+    reverse.run(60);
+    CHECK(reverse.player.pos.x > start.x);
+
+    Road sidewalk(26);
+    sidewalk.life.people.push_back({start + Vec{5,2.75f}, {-1.5f,0}});
+    sidewalk.input.move.y = -1;
+    sidewalk.run(30);
+    CHECK(!sidewalk.cars[0].braking && sidewalk.player.vel.x > 25);
+}
+
 void walkingAndSafety() {
     Road walk;
     walk.player.car = -1;
@@ -193,6 +243,29 @@ void walkingAndSafety() {
     door.run(60);
     CHECK(door.player.pos.y <= start.y - 1.24f);
 
+    Road wall;
+    wall.player.car = -1;
+    wall.cars[0].parked = true;
+    wall.player.pos = start + Vec{0,3};
+    wall.city.buildings.push_back({{start.x-5,start.y+1.2f,10,0.5f}});
+    wall.input.enter = true;
+    CHECK(!wall.run().entered && wall.player.car == -1);
+
+    // A car boxed in at all four conventional exits should still let the
+    // player get out. Check that no alternate position intersects a car.
+    Road blocked;
+    for (Vec offset : {Vec{0,2.2f}, Vec{0,-2.2f}, Vec{4.4f,0}, Vec{-4.4f,0}}) {
+        Car car;
+        car.pos = start + offset;
+        blocked.cars.push_back(car);
+    }
+    blocked.input.enter = true;
+    CHECK(blocked.run().exited && blocked.player.car == -1);
+    for (const Car& car : blocked.cars) {
+        const Vec d = blocked.player.pos - car.pos;
+        CHECK(std::abs(d.x) > 2.025f+0.35f || std::abs(d.y) > 0.9f+0.35f);
+    }
+
     Road crossing(26);
     const Vec person = start + Vec{15,0};
     crossing.life.people.push_back({person});
@@ -213,5 +286,7 @@ void testDrive() {
     accelerationAndBraking();
     steeringAndGrip();
     impacts();
+    highSpeedCorner();
+    emergencyStops();
     walkingAndSafety();
 }

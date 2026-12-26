@@ -14,7 +14,7 @@ std::vector<Car> parkCars(const City& city) {
             if (lengthSq(car.pos - other.pos) < 8*8) return;
         const int index = static_cast<int>(cars.size());
         car.model = static_cast<Model>(index % static_cast<int>(Model::Count));
-        car.paint = (index*5 + index/6) % 8;
+        car.paint = (index*5 + index/static_cast<int>(Model::Count)) % 8;
         cars.push_back(car);
     };
     for (const Place& site : city.places) {
@@ -129,7 +129,9 @@ struct Surroundings {
         }
         for (const Ped& person : life.people) {
             if (lengthSq(car.pos - person.pos) >= 16) continue;
-            Contact c = intersect(person.pos, 0.75f, b);
+            // Walkers already keep 0.52 m away. A wider contact radius here
+            // could let a passer-by push a parked or stationary car.
+            Contact c = intersect(person.pos, 0.50f, b);
             c.normal = -c.normal;
             c.pedestrian = true;
             hit.consider(c);
@@ -183,6 +185,11 @@ void walk(const Surroundings& world, Player& player, const Controls& input, floa
     player.vel = {};
 }
 
+bool unobstructed(const City& city, Vec from, Vec to) {
+    const Vec delta = to - from;
+    return lengthSq(slide(city, from, delta, 0.20f) - to) < 0.0001f;
+}
+
 int nearestCar(const Surroundings& world, Vec pos) {
     int nearest = -1;
     float best = 3.8f * 3.8f;
@@ -191,14 +198,7 @@ int nearestCar(const Surroundings& world, Vec pos) {
         const Vec to = car.pos - pos;
         if (!car.parked || lengthSq(to) >= best) continue;
         // A door around a corner is out of reach even if the car is close enough.
-        bool visible = true;
-        for (int n = 1; n < 8; ++n) {
-            if (!clear(world.city, pos + to*(n/8.0f), 0.20f)) {
-                visible = false;
-                break;
-            }
-        }
-        if (!visible) continue;
+        if (!unobstructed(world.city, pos, car.pos)) continue;
         best = lengthSq(to);
         nearest = i;
     }
@@ -210,7 +210,8 @@ bool exitPoint(const Surroundings& world, const Car& car, Vec& destination) {
     const Vec side = right(box.axis);
     auto available = [&](Vec pos) {
         constexpr float padding = footRadius + 0.15f;
-        if (!clear(world.city, pos, padding) || world.footContact(pos, padding).depth > 0)
+        if (!clear(world.city, pos, padding) || world.footContact(pos, padding).depth > 0 ||
+            !unobstructed(world.city, car.pos, pos))
             return false;
         destination = pos;
         return true;
@@ -232,27 +233,37 @@ bool exitPoint(const Surroundings& world, const Car& car, Vec& destination) {
 
 // Limit speed to the distance needed to stop before a walker crosses the bonnet.
 // Leave the simulation's pedestrian positions and paths in its own control.
-void yieldToPeople(Car& car, const std::vector<Ped>& people) {
+void yieldToPeople(Car& car, const std::vector<Ped>& people, float dt) {
     const float speed = length(car.vel);
     if (speed <= 0.001f) return;
     constexpr float emergencyBrake = 36.0f;
     const Box b = body(car);
     const Vec travel = car.vel/speed;
     const float front = b.projection(travel);
-    const float width = b.projection(right(travel)) + 0.48f;
-    float capSq = speed*speed;
+    const Vec side = right(travel);
+    const float width = b.projection(side) + 0.50f;
+    float cap = speed;
     for (const Ped& ped : people) {
         const Vec delta = ped.pos - car.pos;
         const float ahead = dot(delta, travel);
         if (ahead <= 0) continue;
         const float gap = std::max(0.0f, ahead - front - 0.9f);
-        if (2*emergencyBrake*gap >= capSq) continue;
-        const float eta = std::min(0.6f, gap/speed);
-        if (std::abs(dot(delta + ped.vel*eta, right(travel))) <= width)
-            capSq = 2*emergencyBrake*gap;
+        const float toward = std::max(0.0f, -dot(ped.vel, travel));
+        // Allow for the current tick of travel before the next brake input.
+        const float closing = cap + toward + emergencyBrake*dt*0.5f;
+        if (2*emergencyBrake*gap >= closing*closing) continue;
+        // Check the whole interval from the front reaching the walker to
+        // the rear passing them. This also applies when driving in reverse.
+        const float along = std::max(0.1f, speed - dot(ped.vel, travel));
+        const float enter = std::min(0.75f, gap/along);
+        const float leave = std::min(1.0f, (ahead + front + 0.5f)/along);
+        const float first = dot(delta + ped.vel*enter, side);
+        const float last = dot(delta + ped.vel*leave, side);
+        if (std::min(first, last) > width || std::max(first, last) < -width) continue;
+        cap = std::max(0.0f, std::sqrt(2*emergencyBrake*gap) - toward - emergencyBrake*dt*0.5f);
     }
-    if (capSq < speed*speed) {
-        car.vel = travel*std::sqrt(capSq);
+    if (cap < speed) {
+        car.vel = travel*cap;
         car.braking = true;
     }
 }
@@ -306,38 +317,52 @@ void handle(Car& car, const Player& driver, const Controls& input,
     motion.skid = std::clamp(std::max(locked, (std::abs(slip) - 1.6f)/6), 0.0f, 1.0f);
 }
 
+// Resolve one short move against as many faces as meet at this corner.
+bool resolve(const Surroundings& world, Car& car, float& hardest) {
+    for (int pass = 0; pass < 6; ++pass) {
+        const Contact c = world.vehicleContact(car);
+        if (c.depth <= 0) return true;
+        car.pos += c.normal*(c.depth + 0.001f);
+        const float inward = -dot(c.normal, car.vel);
+        if (inward <= 0) continue;
+        if (c.pedestrian) {
+            car.braking = true;
+            car.vel = {};
+            continue;
+        }
+        const float closing = std::max(0.0f, inward + dot(c.normal, c.velocity));
+        hardest = std::max(hardest, std::min(2*inward, closing));
+        car.vel += c.normal*(std::min(inward, closing)*(closing > 3 ? 1.08f : 1.0f));
+    }
+    return false;
+}
+
 void drive(const Surroundings& world, Car& car, const Player& driver,
            const Controls& input, float wet, float dt, Motion& motion) {
     if (dt <= 0) return;
     const Vec start = car.pos;
     const float yaw = car.yaw;
     handle(car, driver, input, wet, dt, motion);
-    yieldToPeople(car, world.life.people);
-    car.pos += car.vel*dt;
+    yieldToPeople(car, world.life.people, dt);
 
-    // The simulation advances at 60 Hz, less than 0.7 m per step even in a
-    // fully upgraded coupe. Resolve corners iteratively, retaining tangent speed.
+    // A fast coupe covers nearly 70 cm per tick. Limit each collision query
+    // to 20 cm of travel including the arc swept by a turning bumper.
+    const float turn = std::remainder(car.yaw - yaw, 2*pi);
+    const float sweep = length(car.vel)*dt + 3*std::abs(turn);
+    const int steps = std::max(1, static_cast<int>(std::ceil(sweep/0.20f)));
     float hardest = 0;
-    for (int pass = 0; pass < 6; ++pass) {
-        const Contact c = world.vehicleContact(car);
-        if (c.depth <= 0) break;
-        if (pass == 5) {
-            car.pos = start;
-            car.yaw = yaw;
+    car.yaw = yaw;
+    for (int i = 0; i < steps; ++i) {
+        const Vec before = car.pos;
+        const float heading = car.yaw;
+        car.yaw = std::remainder(yaw + turn*((i+1.0f)/steps), 2*pi);
+        car.pos += car.vel*(dt/steps);
+        if (!resolve(world, car, hardest)) {
+            car.pos = before;
+            car.yaw = heading;
             car.vel = {};
             break;
         }
-        car.pos += c.normal*(c.depth + 0.001f);
-        const float inward = -dot(c.normal, car.vel);
-        if (inward <= 0) continue;
-        if (c.pedestrian) {
-            car.braking = true;
-            car.vel += c.normal*inward;
-            continue;
-        }
-        const float closing = std::max(0.0f, inward + dot(c.normal, c.velocity));
-        hardest = std::max(hardest, std::min(2*inward, closing));
-        car.vel += c.normal*(std::min(inward, closing)*(closing > 3 ? 1.08f : 1.0f));
     }
     car.wheel = std::fmod(car.wheel + dot(car.pos-start, direction(car.yaw))/0.33f, 2*pi);
     motion.impact = std::clamp((hardest - 1.4f)/18.6f, 0.0f, 1.0f);

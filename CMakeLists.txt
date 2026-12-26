@@ -17,12 +17,13 @@ endfunction()
 add_library(safira_sim
     src/world/city.cpp src/world/navigation.cpp
     src/drive/drive.cpp src/jobs/jobs.cpp src/life/life.cpp
+    src/audio/mixer.cpp src/story/story.cpp src/session.cpp
 )
 target_include_directories(safira_sim PUBLIC include)
 safira_options(safira_sim)
 
 if(BUILD_TESTING)
-    foreach(suite World Drive Jobs Life)
+    foreach(suite World Drive Jobs Life Audio Story)
         string(TOLOWER "${suite}" stem)
         configure_file(tests/main.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp" @ONLY)
         add_executable(test_${stem} "tests/${stem}.cpp" "${CMAKE_CURRENT_BINARY_DIR}/test_${stem}.cpp")

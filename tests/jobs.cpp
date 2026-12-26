@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "safira/jobs.hpp"
+#include "safira/session.hpp"
 
 #include <bit>
 #include <limits>
@@ -256,6 +257,13 @@ void saveValidation(const City& city) {
     Shift s(city);
     auto invalid = [&](Jobs job) { CHECK(!validJobs(job, s.cars)); };
     Jobs j{};
+    j.slot = -2;
+    invalid(j);
+    j.slot = 4;
+    invalid(j);
+    j.slot = std::numeric_limits<int>::max();
+    invalid(j);
+    j = Jobs{};
     j.guide = static_cast<int>(Site::Count);
     invalid(j);
     j.guide = 1;
@@ -286,6 +294,93 @@ void saveValidation(const City& city) {
     CHECK(!s.jobs.active());
 }
 
+void handoff() {
+    Session game;
+    Run& run = game.run;
+    // The depot hosts both the first pickup and the first conversation.
+    // On foot, an unsuccessful pickup must not also enter dialogue.
+    const auto opening = storyTarget(run.story, game.city);
+    CHECK(opening.active && distance(opening.pos, run.player.pos) == 0);
+    selectJob(run.jobs, game.city, run.player, run.cars, 0);
+    game.step({}, true);
+    CHECK(!run.story.talking && run.jobs.active() && run.jobs.step == 0);
+    selectJob(run.jobs, game.city, run.player, run.cars, 2);
+    CHECK(!run.jobs.active() && game.destination().title == opening.title);
+    game.step({}, true);
+    CHECK(run.story.talking && validStory(run.story));
+    const auto ticks = run.ticks;
+    game.step({}, true);
+    CHECK(run.ticks == ticks && run.story.page == 0);
+    for (int pages = 0; run.story.talking; ++pages) {
+        CHECK(pages < 15);
+        advanceStory(run.story, run.player);
+    }
+    const auto next = storyTarget(run.story, game.city);
+    CHECK(next.active && next.title != opening.title);
+    const int stage = run.story.stage;
+    const int funds = run.player.money;
+
+    // Neither a pinned trail nor an abandoned delivery should hide the story
+    // after a depot recovery. Fleet wear and paid project progress survive.
+    selectJob(run.jobs, game.city, run.player, run.cars, 8);
+    CHECK(run.jobs.guide > 0);
+    selectJob(run.jobs, game.city, run.player, run.cars, 1);
+    CHECK(run.jobs.guide == -1 && run.jobs.active());
+    CHECK(!run.cars.empty());
+    run.cars[0].damage = 0.25f;
+    run.jobs.library = 2;
+    game.setPin(game.city.at(Site::Souk).pos);
+    game.returnToDepot();
+    CHECK(!run.jobs.active() && !run.pin && run.player.car == -1);
+    CHECK(run.jobs.library == 2 && run.cars[0].damage == 0.25f);
+    CHECK(run.story.stage == stage && run.player.money == funds);
+    CHECK(game.destination().title == next.title);
+    CHECK(validJobs(run.jobs, run.cars) && validStory(run.story));
+}
+
+void timedResume() {
+    Session before;
+    Run& run = before.run;
+    CHECK(!run.cars.empty());
+    run.jobs.board = 1; // express service
+    selectJob(run.jobs, before.city, run.player, run.cars, 1);
+    run.player.car = 0;
+    run.cars[0].pos = run.player.pos = before.destination().pos;
+    run.cars[0].damage = 0.125f;
+    updateJobs(run.jobs, before.city, run.player, run.cars, tick, true);
+    CHECK(run.jobs.car == 0 && run.jobs.remaining > 10);
+    updateJobs(run.jobs, before.city, run.player, run.cars, 7.5f, false);
+    CHECK(validJobs(run.jobs, run.cars));
+    const Run snapshot = run;
+    const auto marker = before.destination();
+    Session restored;
+    restored.resume(snapshot);
+    Run& resumed = restored.run;
+    CHECK(restored.destination().title == marker.title);
+    CHECK(distance(restored.destination().pos, marker.pos) == 0);
+    CHECK(resumed.jobs.slot == 1 && resumed.jobs.step == 1 && resumed.jobs.car == 0);
+    CHECK(resumed.jobs.remaining == snapshot.jobs.remaining);
+    CHECK(resumed.jobs.startDamage == snapshot.jobs.startDamage);
+    // Finishing on a resumed shift pays exactly once.
+    resumed.cars[0].pos = resumed.player.pos = marker.pos;
+    updateJobs(resumed.jobs, restored.city, resumed.player, resumed.cars, tick, true);
+    CHECK(!resumed.jobs.active() && resumed.jobs.completed == 1);
+    CHECK(resumed.player.money > snapshot.player.money);
+    CHECK(restored.destination().title == storyTarget(resumed.story, restored.city).title);
+
+    // An expired job and a story marker may coincide. Consuming the final
+    // job input must leave the first line of the story for the next press.
+    restored.resume(snapshot);
+    resumed.player.car = -1;
+    resumed.player.pos = restored.city.at(Site::Depot).pos;
+    resumed.jobs.remaining = tick;
+    restored.step({}, true);
+    CHECK(!resumed.jobs.active() && !resumed.story.talking);
+    CHECK(resumed.jobs.completed == 0 && resumed.player.money == snapshot.player.money);
+    restored.step({}, true);
+    CHECK(resumed.story.talking);
+}
+
 } // namespace
 
 void testJobs() {
@@ -297,4 +392,6 @@ void testJobs() {
     cityTrail(city);
     generatedOffers(city);
     saveValidation(city);
+    handoff();
+    timedResume();
 }

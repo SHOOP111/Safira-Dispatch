@@ -107,8 +107,10 @@ Contact sweep(const City& city, Vec p, Vec d, float r) {
 }
 
 Vec repairStart(const City& city, Vec p, float r) {
-    const Rect limits{r, r, extent - 2 * r, extent - 2 * r};
-    p = nearest(limits, p);
+    auto bound = [r](Vec v) {
+        return Vec{std::clamp(v.x, r, extent - r), std::clamp(v.y, r, extent - r)};
+    };
+    p = bound(p);
     // A body pushed against a wall by another moving body may start clipped.
     for (int i = 0; i < 6; ++i) {
         const bool corrected = anyFootprint(city, p, p, r, [&](Rect box) {
@@ -124,7 +126,7 @@ Vec repairStart(const City& city, Vec p, float r) {
                 else
                     p.y = delta.y < 0 ? box.y - r - separation : box.y + box.h + r + separation;
             }
-            p = nearest(limits, p);
+            p = bound(p);
             return true;
         });
         if (!corrected) break;
@@ -197,7 +199,7 @@ Gates approaches(const City& city, Vec p, float radius) {
     // alleys even when every straight exit brushes a wall. Step into that
     // junction first, using the same clearance as the rest of the journey.
     const float gap = radius + 0.05f;
-    anyFootprint(city, p, p, gap, [&](Rect box) {
+    anyFootprint(city, {area.x, area.y}, {area.x + pitch, area.y + pitch}, 0, [&](Rect box) {
         for (float x : {box.x - gap, box.x + box.w + gap}) {
             for (float y : {box.y - gap, box.y + box.h + gap}) {
                 const Vec bend{x, y};
@@ -210,13 +212,19 @@ Gates approaches(const City& city, Vec p, float radius) {
     return gates;
 }
 
-float nearestStreet(float v) {
-    return grid(static_cast<int>(std::round((v - margin) / pitch)));
+// Compare the two cross streets bracketing the destination. One attains
+// the minimum of |from-x| + |to-x|. Prefer the one closer to the destination
+// so recalculation while moving does not keep shifting the suggested turn.
+float crossStreet(float from, float to) {
+    const float lo = grid(blockAt(to)), hi = lo + pitch;
+    const float left = std::abs(from - lo) + (to - lo);
+    const float rightCost = std::abs(from - hi) + (hi - to);
+    if (left == rightCost) return to - lo <= hi - to ? lo : hi;
+    return left < rightCost ? lo : hi;
 }
 
 // All streets are through streets. Perpendicular streets intersect directly.
-// For parallel streets the best cross street minimizes |a-x| + |b-x|.
-// The grid line nearest the midpoint always attains that minimum.
+// Parallel streets need one intervening street at most.
 std::array<Vec, 2> bends(Access a, Access b) {
     const Vec p = a.street, q = b.street;
     if (a.horizontal != b.horizontal) {
@@ -225,11 +233,11 @@ std::array<Vec, 2> bends(Access a, Access b) {
     }
     if (a.horizontal) {
         if (p.y == q.y) return {p, q};
-        const float x = nearestStreet((p.x + q.x) * 0.5f);
+        const float x = crossStreet(p.x, q.x);
         return {Vec{x, p.y}, Vec{x, q.y}};
     }
     if (p.x == q.x) return {p, q};
-    const float y = nearestStreet((p.y + q.y) * 0.5f);
+    const float y = crossStreet(p.y, q.y);
     return {Vec{p.x, y}, Vec{q.x, y}};
 }
 
@@ -251,7 +259,7 @@ void append(std::vector<Vec>& line, Vec p) {
 std::vector<Vec> route(const City& city, Vec from, Vec to) {
     float radius = 1.5f;
     if (!clear(city, from, radius) || !clear(city, to, radius)) {
-        radius = 0.32f;
+        radius = 0.35f;
         if (!clear(city, from, radius) || !clear(city, to, radius)) {
             radius = 0;
             if (!clear(city, from, radius) || !clear(city, to, radius)) return {};
@@ -259,7 +267,7 @@ std::vector<Vec> route(const City& city, Vec from, Vec to) {
     }
     if (from.x == to.x && from.y == to.y) return {from};
     // Allow a short, visible final crossing or a cut through a public square.
-    if (distance(from, to) <= pitch * 0.75f && sweep(city, from, to - from, radius).time == 1)
+    if (distance(from, to) <= pitch && sweep(city, from, to - from, radius).time == 1)
         return {from, to};
 
     const Gates starts = approaches(city, from, radius), ends = approaches(city, to, radius);

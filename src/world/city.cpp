@@ -3,7 +3,7 @@
 namespace safira {
 namespace {
 
-// Each district covers four blocks on a side. The two outer verges inherit
+// Each district covers four blocks on a side. The outer verges inherit
 // their nearest neighborhood. Boundaries follow the big cross-city streets.
 constexpr District districts[3][3] = {
     {District::Heights, District::University, District::Foundry},
@@ -150,9 +150,9 @@ struct Block {
         return r;
     }
 
-    void add(Rect local, const Address* site = nullptr) {
+    void add(Rect local, const Address* site = nullptr, bool shop = false) {
         const int seed = static_cast<int>(mix(key + ++lot) & 0x7fffu);
-        const Kind kind = site ? site->kind : useFor(district, seed);
+        const Kind kind = site ? site->kind : shop ? Kind::Shop : useFor(district, seed);
         city.buildings.push_back({world(local), site ? site->height : heightFor(kind, seed),
                                   kind, district, seed, site ? site->id : Site::Count});
     }
@@ -167,8 +167,9 @@ struct Block {
         switch (a.id) {
         case Site::Depot: case Site::Bakery: case Site::Printshop:
         case Site::TeaHouse: case Site::Workshop: case Site::Station:
-            add({0, 25, 14, 10});
-            add({20, 25, 15, 10});
+            // Keep the view across the dispatch roof open from the south.
+            add({0, 25, 14, 10}, nullptr, a.id == Site::Depot);
+            add({20, 25, 15, 10}, nullptr, a.id == Site::Depot);
             break;
         default: break;
         }
@@ -238,7 +239,7 @@ std::string_view districtName(District id) {
 bool onRoad(Vec p) {
     constexpr float half = roadWidth * 0.5f;
     constexpr float low = grid(0) - half, high = grid(blocks) + half;
-    if (p.x < low || p.y < low || p.x > high || p.y > high) return false;
+    if (!(p.x >= low && p.y >= low && p.x <= high && p.y <= high)) return false;
     auto offset = [](float v) {
         const float lane = std::round((v - margin) / pitch);
         return std::abs(v - margin - pitch * lane);

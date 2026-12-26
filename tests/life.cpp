@@ -110,6 +110,25 @@ void yielding(const City& city) {
     CHECK(parked.pos.x - blocked.traffic.front().pos.x >= 5);
 }
 
+void sidewalk(const City& city) {
+    Life life;
+    Player stopped;
+    stopped.pos = center + Vec{19, 8.58f};
+    Ped p;
+    p.pos = stopped.pos - Vec{2.5f, 0};
+    Walker walker;
+    walker.target = center + Vec{pitch - 8.2f, 8.58f};
+    walker.pace = 1.4f;
+    life.people.push_back(p);
+    life.walkers.push_back(walker);
+    for (int i = 0; i < 240; ++i) {
+        live(city, life, stopped, {}, i * dt, dt, false);
+        CHECK(distance(life.people.front().pos, stopped.pos) > 0.7f);
+        CHECK(!onRoad(life.people.front().pos));
+    }
+    CHECK(life.people.front().pos.x > stopped.pos.x + 1.5f);
+}
+
 void population(const City& city) {
     Life a, b;
     populate(city, a);
@@ -122,6 +141,27 @@ void population(const City& city) {
     Player player;
     player.pos = city.at(Site::Depot).pos;
     for (const auto& p : a.people) CHECK(distance(p.pos, player.pos) > 1.5f);
+
+    // After a save, the player's vehicle or a pedestrian may now be where an
+    // ambient actor would normally appear on a fresh start.
+    Life restored;
+    Player saved;
+    saved.pos = a.people.front().pos;
+    Car abandoned;
+    abandoned.pos = a.traffic.front().pos;
+    abandoned.yaw = a.traffic.front().yaw;
+    const std::vector<Car> fleet{abandoned};
+    populate(city, restored, saved, fleet);
+    CHECK(restored.traffic.size() < a.traffic.size());
+    CHECK(restored.people.size() < a.people.size());
+    CHECK(restored.traffic.size() == restored.drivers.size());
+    CHECK(restored.people.size() == restored.walkers.size());
+    for (int i = 0; i < 60; ++i) {
+        live(city, restored, saved, fleet, 540 + i * dt, dt, false);
+        for (const auto& p : restored.people) CHECK(distance(p.pos, saved.pos) > 0.6f);
+        for (const auto& car : restored.traffic) CHECK(distance(car.pos, abandoned.pos) > 3.8f);
+    }
+
     for (int i = 0; i < 180; ++i) {
         live(city, a, player, cars, i * dt, dt, i == 60);
         live(city, b, player, cars, i * dt, dt, i == 60);
@@ -147,5 +187,6 @@ void testLife() {
     queues(city);
     turns(city);
     yielding(city);
+    sidewalk(city);
     population(city);
 }

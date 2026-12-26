@@ -329,6 +329,23 @@ bool nearCar(Vec p, const Car& car) {
            std::abs(dot(right(axis), delta)) < size.width / 2 + 0.52f;
 }
 
+bool spaceToSpawn(const Car& candidate, const Player& player, const std::vector<Car>& cars) {
+    if (nearCar(player.pos, candidate)) return false;
+    const Vec dir = direction(candidate.yaw);
+    const auto& body = carSpec(candidate.model);
+    for (const Car& other : cars) {
+        const Vec delta = other.pos - candidate.pos;
+        if (lengthSq(delta) > 7 * 7) continue;
+        const Vec axis = direction(other.yaw);
+        const auto& size = carSpec(other.model);
+        const float x = std::abs(dot(axis, dir)), y = std::abs(dot(axis, right(dir)));
+        if (std::abs(dot(delta, dir)) < (body.length + size.length * x + size.width * y) / 2 + 0.35f &&
+            std::abs(dot(delta, right(dir))) < (body.width + size.width * x + size.length * y) / 2 + 0.35f)
+            return false;
+    }
+    return true;
+}
+
 void walk(const City& city, Life& life, const Player& player, const std::vector<Car>& cars,
           const Neighbors& nearbyCars, Junctions& junctions, float seconds, float dt, bool horn) {
     const Neighbors neighbors(life.people);
@@ -353,24 +370,27 @@ void walk(const City& city, Life& life, const Player& player, const std::vector<
         const float remaining = dot(dir, w.target - p.pos);
         float pace = w.crossing ? std::max(1.75f, w.pace) : w.pace;
         if (w.attention > 0) pace *= w.crossing ? 1.45f : 0.23f;
+        const float toPath = dot(w.target - p.pos, side);
         float offset = 0;
         auto avoid = [&](Vec other, float buffer) {
             const Vec delta = other - p.pos;
             const float ahead = dot(dir, delta), across = dot(side, delta);
-            if (ahead < -0.2f || ahead > 1.8f || std::abs(across) > buffer) return;
-            // Keep right when passing. A second walker in the same lane
-            // slows down, avoiding a cluster at a waiting corner.
-            offset += (across > 0.03f ? -1.0f : 1.0f) * (buffer - std::abs(across));
-            if (ahead > 0 && ahead < 1 && std::abs(across) < 0.58f)
-                pace = std::min(pace, std::max(0.0f, 2.5f * (ahead - 0.67f)));
+            const float fromPath = across - toPath;
+            if (ahead < -0.6f || ahead > 1.8f || std::abs(fromPath) > buffer) return;
+            // Walkers keep right. Use the spare width on the left to pass
+            // someone stopped directly on the walking line.
+            const float detour = fromPath + (fromPath < -0.35f ? buffer : -buffer);
+            if (std::abs(detour) > std::abs(offset)) offset = detour;
+            if (ahead > 0 && ahead < 1 && std::abs(across) < 0.72f)
+                pace = std::min(pace, std::max(0.0f, 2.5f * (ahead - 0.75f)));
         };
         neighbors.around(p.pos, 2.5f, [&](int j) {
-            if (j != i) avoid(life.people[j].pos, 0.7f);
+            if (j != i) avoid(life.people[j].pos, 0.76f);
         });
         if (player.car < 0) avoid(player.pos, 1.0f);
 
         const float step = std::clamp(remaining, 0.0f, pace * dt);
-        const float lateral = dot(w.target - p.pos, side) + std::clamp(offset, -1.16f, 0.45f);
+        const float lateral = toPath + std::clamp(offset, -1.16f, 0.45f);
         Vec move = dir * step + side * std::clamp(lateral, -1.3f * dt, 1.3f * dt);
         if (w.pause > 0) move = {};
         bool blocked = false;
@@ -420,6 +440,10 @@ bool amberLight(int column, int row, bool eastWest, float seconds) {
 }
 
 void populate(const City& city, Life& life) {
+    populate(city, life, {}, {});
+}
+
+void populate(const City& city, Life& life, const Player& player, const std::vector<Car>& cars) {
     life = {};
     for (int row = 0; row <= blocks; ++row) {
         for (int col = 0; col <= blocks; ++col) {
@@ -451,8 +475,10 @@ void populate(const City& city, Life& life) {
                         car.model = static_cast<Model>(mix(seed + 3) % static_cast<int>(Model::Count));
                         car.paint = static_cast<int>(mix(seed + 4) % 8);
                         place(car, d, std::min(8.0f, d.cruise), 0);
-                        life.traffic.push_back(car);
-                        life.drivers.push_back(d);
+                        if (spaceToSpawn(car, player, cars)) {
+                            life.traffic.push_back(car);
+                            life.drivers.push_back(d);
+                        }
                     }
 
                     // Seed both sidewalks independently, with room at the
@@ -471,6 +497,10 @@ void populate(const City& city, Life& life) {
                         const float sign = (seed + k) % 2 == 0 ? -1.0f : 1.0f;
                         Ped p;
                         p.pos = path + dir * (sign * (2.3f + fraction(person + 2) * 14));
+                        if (lengthSq(p.pos - player.pos) < 1.0f ||
+                            std::any_of(cars.begin(), cars.end(), [&](const Car& car) {
+                                return nearCar(p.pos, car);
+                            })) continue;
                         p.vel = travel * w.pace;
                         p.yaw = std::atan2(travel.y, travel.x);
                         p.stride = fraction(person + 3) * 2 * pi;

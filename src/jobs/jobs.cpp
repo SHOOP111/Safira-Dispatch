@@ -192,13 +192,14 @@ std::string rule(const City& city, const Jobs& j, const Contract& c) {
     case Service::Rally: {
         const float best = j.records[c.circuit];
         return "8 gates in " + to_string(allowance(city, c)) + "s. "
-            + (best > 0 ? "Best " + secondsText(best) + "." : "Drive through each gate.");
+            + (best > 0 ? "Best " + secondsText(best) + ". " : "Drive through each gate. ")
+            + "D50 with 20% time left.";
     }
-    case Service::Express: return to_string(allowance(city, c)) + "s from pickup.";
+    case Service::Express: return to_string(allowance(city, c)) + "s. D50 with 20% time left.";
     case Service::Fragile: return "18% new damage breaks cargo.";
     case Service::Supply: return "Three drops. D50 for a smooth ride.";
     case Service::Books: return "Three reading stops. Earn extra reputation.";
-    case Service::Passenger: return "D50 for a smooth ride.";
+    case Service::Passenger: return "D50 under 4% new damage.";
     }
     return {};
 }
