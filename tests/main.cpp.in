@@ -1,0 +1,15 @@
+#include <exception>
+#include <iostream>
+
+void test@suite@();
+
+int main() {
+    try {
+        test@suite@();
+        std::cout << "@suite@ passed\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "@suite@ failed: " << e.what() << '\n';
+        return 1;
+    }
+}
