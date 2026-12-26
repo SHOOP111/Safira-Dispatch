@@ -6,7 +6,7 @@
 
 namespace safira {
 
-enum class Screen { Title, Play, Pause, Map, Journal, Jobs, Dialogue, Help };
+enum class Screen { Title, Play, Pause, Map, Journal, Jobs, Dialogue, Help, Fleet, Guide, Photo };
 
 // Presentation data in the same 1280 x 720 coordinate space as the game canvas.
 struct UiState {
@@ -27,6 +27,7 @@ struct UiState {
 // Call once after window creation, and once before closing the window.
 void loadUi();
 void unloadUi();
+Font uiFont(); // borrowed until unloadUi()
 void drawUi(const City&, const Player&, const std::vector<Car>&, const View&, const UiState&);
 
 Rect mapRect();

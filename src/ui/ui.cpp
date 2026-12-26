@@ -1,5 +1,7 @@
 #include "safira/ui.hpp"
 #include "safira/drive.hpp"
+#include "safira/fleet.hpp"
+#include "safira/guide.hpp"
 #include "safira/portraits.hpp"
 #include "safira/world.hpp"
 
@@ -263,7 +265,10 @@ void help() {
     column(672,"CITY & MENUS",city);
     line({151,589},{1129,589},1,lineColor);
     star({167,632},10,brass);
-    label("Follow the gold story marker. Take optional work from the dispatch board to earn dinars.",191,631,19,cool);
+    label("Follow the gold story marker.",191,631,19,cool);
+    shortcut("G","Fleet",664,631);
+    shortcut("I","City guide",813,631);
+    shortcut("J","Jobs",1025,631);
 }
 
 void dialogue(const UiState& ui) {
@@ -744,6 +749,7 @@ void unloadUi() {
     if (face.texture.id && face.texture.id != GetFontDefault().texture.id) UnloadFont(face);
     face = {};
 }
+Font uiFont() { return face; }
 Rect mapRect() { return {58,62,596,596}; }
 std::optional<Vec> mapPoint(Vec mouse) {
     const Rect r = mapRect();
@@ -788,6 +794,9 @@ void drawUi(const City& city, const Player& p, const std::vector<Car>& cars,
         case Screen::Jobs: jobs(ui,p); break;
         case Screen::Dialogue: dialogue(ui); break;
         case Screen::Help: help(); break;
+        case Screen::Fleet: drawFleet(cars,ui.selected,ui.realSeconds); break;
+        case Screen::Guide: drawGuide(ui.selected,ui.realSeconds); break;
+        case Screen::Photo: break; // Photo mode composites its own removable viewfinder.
     }
 }
 

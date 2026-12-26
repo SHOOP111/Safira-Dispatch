@@ -39,6 +39,24 @@ void testAudio() {
         CHECK(energy(render(menu), 0) > 0.01f);
     }
 
+    // The photo and journal actions can happen while street sounds are paused.
+    // Door events have opposite stereo placement and all four tails must end.
+    for (auto cue : {Cue::Shutter, Cue::DoorOpen, Cue::DoorClose, Cue::Discover}) {
+        Mixer effects;
+        effects.play(cue);
+        float left = 0, right = 0;
+        for (int i = 0; i < 30; ++i) {
+            const Block block = render(effects);
+            left += energy(block, 0);
+            right += energy(block, 1);
+        }
+        CHECK(left > 0.01f && right > 0.01f);
+        if (cue == Cue::DoorOpen) CHECK(left > right);
+        if (cue == Cue::DoorClose) CHECK(right > left);
+        if (cue == Cue::Shutter || cue == Cue::Discover) CHECK(left == right);
+        CHECK(render(effects) == silent);
+    }
+
     Player player;
     player.pos = {grid(5), extent-1};
     const Scene coast = listen(player, {}, {}, {}, {}, 0, 0, tick, false);

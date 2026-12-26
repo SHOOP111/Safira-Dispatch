@@ -88,8 +88,6 @@ Scene listen(const Player& player, const std::vector<Car>& cars, const Life& lif
     // In the walking pose, each shoe lands when its cosine lift reaches zero.
     s.leftFoot = std::cos(player.stride) >= 0;
     s.hardGround = onRoad(player.pos);
-    s.entered = motion.entered;
-    s.exited = motion.exited;
     s.impact = unitRange(motion.impact);
     s.speed = length(player.vel);
     Vec listenerVelocity = player.vel;
@@ -130,7 +128,7 @@ namespace {
 
 enum class Effect {
     Step, Scuff, Knock, Crunch, Starter, Tap, Chime, Buzz, Tool,
-    Gull, Bird, Cricket, Drop
+    Gull, Bird, Cricket, Drop, Curtain, Hinge
 };
 
 struct Voice {
@@ -206,6 +204,20 @@ struct Voice {
         case Effect::Drop:
             signal = (0.36f*sine(oscillator.advance(pitch*(1+0.95f*x)))+0.73f*noise)*decay;
             break;
+        case Effect::Curtain: {
+            // The shutter blades drag briefly between the two hard stops.
+            const float scrape = noise-body(noise, 0.28f);
+            const float spring = sine(oscillator.advance(pitch*(1-0.33f*x)));
+            signal = (scrape+0.38f*spring)*decay;
+            break;
+        }
+        case Effect::Hinge: {
+            const float pressure = sine(0.5f*x);
+            const float friction = body(noise, 0.11f);
+            const float p = oscillator.advance(pitch*(1+0.48f*x+0.09f*friction));
+            signal = (0.52f*sine(p)+0.26f*sine(3*p)+2*friction)*pressure;
+            break;
+        }
         }
         bus.add(signal*gain*unitRange(t*1000), pan);
     }
@@ -434,13 +446,6 @@ struct Mixer::State {
                     start(Effect::Chime, s.impact*0.09f, 1450, 0.27f, -pan, 0.072f);
                 collisionWait = 0.14f;
             }
-            if (s.entered || s.exited) {
-                const float pan = s.entered ? -0.32f : 0.32f;
-                start(Effect::Tap, 0.12f, 620, 0.05f, pan);
-                start(Effect::Knock, 0.23f, 84, 0.22f, pan, 0.087f);
-                if (s.entered)
-                    start(Effect::Starter, 0.094f, 106, 0.33f, 0, 0.11f);
-            }
             if (!scene.paused && s.car < 0 && scene.car < 0 && s.speed > 0.25f &&
                 s.leftFoot != scene.leftFoot) {
                 const float pan = s.leftFoot ? -0.17f : 0.17f;
@@ -490,6 +495,32 @@ struct Mixer::State {
         case Cue::Message:
             ui(Effect::Tap, 0.107f, 845, 0.089f);
             ui(Effect::Tap, 0.093f, 975, 0.093f, 0.086f);
+            break;
+        case Cue::Shutter:
+            ui(Effect::Tap, 0.12f, 765, 0.023f);
+            ui(Effect::Curtain, 0.16f, 1900, 0.047f, 0.004f);
+            ui(Effect::Curtain, 0.12f, 1320, 0.039f, 0.065f);
+            ui(Effect::Knock, 0.15f, 272, 0.073f, 0.074f);
+            break;
+        case Cue::DoorOpen:
+            // Latch releases, hinge moves, then the door meets its check strap.
+            start(Effect::Tap, 0.15f, 708, 0.038f, -0.32f, 0, true);
+            start(Effect::Knock, 0.14f, 164, 0.094f, -0.32f, 0.023f, true);
+            start(Effect::Hinge, 0.063f, 315, 0.14f, -0.42f, 0.039f, true);
+            start(Effect::Knock, 0.093f, 98, 0.15f, -0.46f, 0.162f, true);
+            start(Effect::Starter, 0.094f, 106, 0.33f, 0, 0.14f);
+            break;
+        case Cue::DoorClose:
+            // The door sweeps past the listener before the latch catches.
+            start(Effect::Scuff, 0.13f, 0, 0.099f, 0.45f, 0, true);
+            start(Effect::Knock, 0.28f, 77, 0.24f, 0.31f, 0.061f, true);
+            start(Effect::Tap, 0.11f, 854, 0.046f, 0.31f, 0.071f, true);
+            break;
+        case Cue::Discover:
+            // A stamp lands on the journal, with a short metallic ring.
+            ui(Effect::Scuff, 0.137f, 0, 0.144f);
+            ui(Effect::Knock, 0.134f, 183, 0.105f, 0.042f);
+            ui(Effect::Chime, 0.126f, 1488, 0.52f, 0.056f);
             break;
         }
     }

@@ -166,6 +166,19 @@ void contractsAndRecovery() {
     r.cars.front().damage = 0.25f;
     s.setPin(station);
     const auto before = r;
+
+    // A nearly expired saved contract must also end on the first frame
+    // after loading. Pressing E that frame cannot claim a second fare.
+    auto late = before;
+    late.jobs.remaining = tick / 2;
+    CHECK(validJobs(late.jobs, late.cars));
+    s.resume(std::move(late));
+    const auto expired = s.step({}, true);
+    CHECK(!r.jobs.active() && expired.checkpoint && !expired.earned);
+    CHECK(!expired.message.empty() && r.player.money == before.player.money);
+    CHECK(r.jobs.completed == before.jobs.completed);
+
+    s.resume(before);
     s.returnToDepot();
     atDepot(s);
     CHECK(r.ticks == before.ticks && r.story.stage == before.story.stage);
@@ -237,8 +250,16 @@ void visit(Session& s, Site stop, int reply = 0) {
         CHECK(!talk.text.empty());
         if (!talk.choices.empty()) {
             CHECK(reply < static_cast<int>(talk.choices.size()));
+            if (stop == Site::Printshop) {
+                const int prior = r.player.money;
+                advanceStory(r.story, r.player, 0);
+                CHECK(r.story.talking && r.story.puzzle && r.player.money == prior);
+                CHECK(storyTalk(r.story).text != talk.text);
+            }
+            const auto pending = storyTalk(r.story);
             s.resume(r);
             CHECK(r.story.talking && storyTalk(r.story).choices == talk.choices);
+            CHECK(storyTalk(r.story).text == pending.text);
         }
         advanceStory(r.story, r.player, talk.choices.empty() ? 0 : reply);
     }

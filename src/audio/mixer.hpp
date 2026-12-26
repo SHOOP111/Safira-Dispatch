@@ -12,7 +12,7 @@ struct Passing {
 };
 struct Scene {
     bool paused{true}, leftFoot{}, hardGround{};
-    bool entered{}, exited{}, horn{}, reverse{};
+    bool horn{}, reverse{};
     int car{-1};
     Model model{Model::Compact};
     float dt{}, wet{}, rain{}, sea{}, night{}, trees{}, industrial{};

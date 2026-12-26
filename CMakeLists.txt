@@ -34,12 +34,29 @@ if(SAFIRA_BUILD_GAME)
     FetchContent_MakeAvailable(raylib)
     add_library(safira_render
         src/actors/actors.cpp src/actors/vehicles.cpp src/actors/people.cpp src/actors/portraits.cpp
+        src/actors/fleet.cpp src/story/guide.cpp src/streets/atmosphere.cpp
+        src/camera.cpp src/guidance.cpp src/photo.cpp src/ui/photo_ui.cpp src/ui/icon.cpp
         src/architecture/architecture.cpp src/architecture/grade.cpp
         src/streets/avenues.cpp src/streets/fixtures.cpp src/streets/gardens.cpp src/streets/harbor.cpp
         src/drive/trails.cpp src/audio/audio.cpp src/ui/lettering.cpp src/ui/ui.cpp
     )
     target_link_libraries(safira_render PUBLIC safira_sim raylib)
     safira_options(safira_render)
+
+    add_executable(SafiraDispatch
+        src/main.cpp src/game.cpp src/input.cpp src/display.cpp src/showcase.cpp
+    )
+    target_link_libraries(SafiraDispatch PRIVATE safira_render)
+    safira_options(SafiraDispatch)
+    if(MSVC)
+        target_link_options(SafiraDispatch PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+    endif()
+    add_custom_command(TARGET SafiraDispatch POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:SafiraDispatch>/assets")
+    install(TARGETS SafiraDispatch RUNTIME DESTINATION .)
+    install(DIRECTORY assets docs DESTINATION .)
+    install(FILES README.md DESTINATION .)
 
     if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(Threads REQUIRED)

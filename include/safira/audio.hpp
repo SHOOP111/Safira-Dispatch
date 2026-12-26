@@ -5,7 +5,10 @@
 
 namespace safira {
 
-enum class Cue { Click, Back, Notify, Success, Failure, Cash, Repair, Message };
+enum class Cue {
+    Click, Back, Notify, Success, Failure, Cash, Repair, Message,
+    Shutter, DoorOpen, DoorClose, Discover
+};
 
 class Audio {
 public:
