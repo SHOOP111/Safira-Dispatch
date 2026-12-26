@@ -14,7 +14,7 @@ private:
     void resetPose();
     View original_{};
     Vec focus_{};
-    float azimuth_{}, elevation_{}, width_{}, arm_{};
+    float azimuth_{}, elevation_{}, width_{};
     bool overlay_{true}, moved_{}, panned_{};
 };
 

@@ -68,7 +68,7 @@ std::string_view districtName(District id);
 bool onRoad(Vec p);
 bool clear(const City&, Vec p, float radius);
 Vec slide(const City&, Vec from, Vec displacement, float radius);
-std::vector<Vec> route(const City&, Vec from, Vec to);
+std::vector<Vec> route(const City&, Vec from, Vec to, bool walking = false, Vec velocity = {});
 
 enum class Model { Compact, Taxi, Van, Pickup, Coupe, Wagon, Count };
 struct Car {

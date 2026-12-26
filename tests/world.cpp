@@ -109,19 +109,50 @@ void testWorld() {
     // footprint, including the short pedestrian legs into each doorway.
     for (const Place& from : city.places) for (const Place& to : city.places) {
         const auto found = route(city, from.pos, to.pos);
-        CHECK(!found.empty());
+        const auto walked = route(city, from.pos, to.pos, true);
+        CHECK(!found.empty() && !walked.empty());
         CHECK(distance(found.front(), from.pos) == 0);
         CHECK(distance(found.back(), to.pos) == 0);
+        CHECK(distance(walked.front(), from.pos) == 0);
+        CHECK(distance(walked.back(), to.pos) == 0);
         if (from.id == to.id) {
-            CHECK(found.size() == 1);
+            CHECK(found.size() == 1 && walked.size() == 1);
             continue;
         }
         CHECK(found.size() >= 2);
         CHECK(routeClear(city, found, 1.5f));
+        CHECK(routeClear(city, walked, 0.35f));
+        // Walkers cross only on marked stripes. Every leg keeps one
+        // coordinate on the sidewalk, clear of the parked car at each door.
+        for (std::size_t i = 1; i < walked.size(); ++i) {
+            const Vec a = walked[i-1], b = walked[i];
+            CHECK(a.x == b.x || a.y == b.y);
+            const float fixed = a.x == b.x ? a.x : a.y;
+            CHECK(std::abs(std::remainder(fixed - margin, pitch)) == 8.25f);
+        }
         // At worst use both doors' nearest streets and one extra block
         // for a cross street when approaching from a parallel road.
         const Vec offset = to.pos - from.pos;
         CHECK(routeLength(found) <= std::abs(offset.x) + std::abs(offset.y) + pitch + 33.0f);
+        CHECK(routeLength(walked) <= std::abs(offset.x) + std::abs(offset.y) + 39.5f);
+    }
+
+    const auto firstWalk = route(city, depot, city.at(Site::Fountain).pos, true);
+    CHECK(firstWalk.size() == 4 && firstWalk[1].x > depot.x && firstWalk[1].y == depot.y);
+    const Vec door = depot - Vec{0, 1.4f}; // Just outside the driver's car.
+    const auto afterExit = route(city, door, city.at(Site::Mosque).pos, true);
+    CHECK(afterExit.size() >= 4 && distance(afterExit[1], depot) < 0.01f);
+
+    // Keep heading east at consecutive intersections when several streets
+    // offer the same distance to the southeast. Never point back at a
+    // recently passed junction during the approach.
+    for (int x = 2; x <= 9; ++x) {
+        for (float dx : {-3.f, 0.f, 3.f}) {
+            const Vec lane{grid(x) + dx, grid(6) + 2.05f};
+            const auto drive = route(city, lane, lighthouse, false, {20, 0});
+            CHECK(drive.size() >= 2 && routeClear(city, drive, 1.5f));
+            CHECK(drive[1].x == grid(11) && drive[1].y == grid(6));
+        }
     }
 
     // Every junction has clear approaches, including the perimeter roads.
@@ -142,7 +173,7 @@ void testWorld() {
     // The service lane behind Dispatch and a custom pin beside the seawall.
     const Vec alley{grid(5) + pitch / 2, grid(6) + 31.5f};
     const Vec quay{grid(10), extent - 1};
-    const auto footpath = route(city, alley, quay);
+    const auto footpath = route(city, alley, quay, true);
     CHECK(footpath.size() >= 2 && routeClear(city, footpath, 0.35f));
     CHECK(route(city, depot, city.buildings.front().box.center()).empty());
     const Vec stopped = slide(city, {grid(1), grid(blocks)}, {20, 300}, 1.5f);

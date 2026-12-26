@@ -107,6 +107,14 @@ inline void cap(const Ring& rim, Color col, bool lit = true) {
     color(lit ? shade(col, n) : col);
     for (int i = 1; i < 7; ++i) triangle(rim[0], rim[i + 1], rim[i]);
 }
+// The camera can see the underside of a raised hand or a turned wheel
+// when orbiting in photo mode. Reverse the winding only for the lower rim.
+inline void underside(const Ring& rim, Color col) {
+    const V n = cross(rim[1] - rim[0], rim[2] - rim[0]);
+    if (inner(n, eye - rim[0]) <= 0) return;
+    color(shade(col, n));
+    for (int i = 1; i < 7; ++i) triangle(rim[0], rim[i], rim[i + 1]);
+}
 inline void band(const Ring& lower, const Ring& upper, Color col, bool closed = false) {
     for (int i = 0; i < 8; ++i) {
         const int j = (i + 1) % 8;
@@ -116,8 +124,9 @@ inline void band(const Ring& lower, const Ring& upper, Color col, bool closed = 
 }
 inline void bevelBox(const Frame& f, V center, V size, Color col, float bevel = 0.40f) {
     const V h = size*0.5f, dy{0, h.y, 0};
-    band(ring(f, center - dy, h.x, h.z, bevel),
-         ring(f, center + dy, h.x, h.z, bevel), col, true);
+    const Ring base = ring(f, center - dy, h.x, h.z, bevel);
+    band(base, ring(f, center + dy, h.x, h.z, bevel), col, true);
+    underside(base, col);
 }
 
 // A trim strip on a sloped glass or fabric panel, with the same winding

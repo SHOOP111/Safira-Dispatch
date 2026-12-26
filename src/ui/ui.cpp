@@ -219,7 +219,13 @@ void pause(const UiState& ui) {
     for (int i=0; i<int(ui.options.size()); ++i) {
         menuChoice(pauseRow(i),ui.options[i],i==ui.selected);
     }
-    paragraph(ui.toast.empty() ? ui.text : ui.toast,640,561,18,23,411,2,brass,.5f);
+    if (ui.toast.empty() && ui.text.empty()) {
+        shortcut("G","Fleet",449,574);
+        shortcut("I","City guide",556,574);
+        shortcut("P","Photo mode",702,574);
+    } else {
+        paragraph(ui.toast.empty() ? ui.text : ui.toast,640,561,18,23,411,2,brass,.5f);
+    }
     shortcut("Enter","Select",469,642);
     shortcut("Esc","Resume",674,642);
 }
@@ -268,11 +274,12 @@ void help() {
     label("Follow the gold story marker.",191,631,19,cool);
     shortcut("G","Fleet",664,631);
     shortcut("I","City guide",813,631);
-    shortcut("J","Jobs",1025,631);
+    shortcut("P","Photo mode",989,631);
 }
 
 void dialogue(const UiState& ui) {
     const Talk& t = ui.talk;
+    toast(ui,29,640);
     const float top = replyRow(ui,0).y-199;
     plate({144,top,992,686-top},18);
     drawPortrait(t.speaker,{175,top+28,144,144});
@@ -522,9 +529,9 @@ Rect placeRow(int i) {
 }
 Vec badge(const Place& place) {
     Vec p = fullChart().point(place.pos);
-    // The two doors face across the same street. Offset the labels outwards.
-    if (place.id == Site::Depot) p.y += 10;
-    if (place.id == Site::Mosque) p.y -= 10;
+    // Leave the player's arrow visible between the two facing entrances.
+    if (place.id == Site::Depot) p.y += 33;
+    if (place.id == Site::Mosque) p.y -= 33;
     return p;
 }
 const Place* hoveredPlace(const City& city, Vec mouse) {
@@ -536,14 +543,15 @@ const Place* hoveredPlace(const City& city, Vec mouse) {
 }
 void mapScreen(const City& city, const Player& p, const UiState& ui) {
     const auto map = fullChart();
-    const auto* hover = hoveredPlace(city,ui.mouse);
+    const bool browsing = ui.mapSelection>=0 && ui.mapSelection<int(city.places.size());
+    const auto* hover = browsing ? &city.places[ui.mapSelection] : hoveredPlace(city,ui.mouse);
     plate(inset(map.area,-14),16);
     roads(map,city,ui,false);
     plate({685,48,552,624},16);
     label("City map",715,96,39,cream);
     shortcut("Esc","Back",1110,101);
-    const auto cursor = mapPoint(city,ui.mouse);
-    const Text district = districtName(districtAt(cursor.value_or(p.pos)));
+    const auto cursor = mapPoint(ui.mouse);
+    const Text district = districtName(hover ? hover->district : districtAt(cursor.value_or(p.pos)));
     label(hover ? hover->name : cursor ? "Map cursor" : "Layla",716,143,20,brass);
     label(district,1201,143,19,mint,1);
     line({717,164},{1205,164},1,lineColor);
@@ -563,9 +571,9 @@ void mapScreen(const City& city, const Player& p, const UiState& ui) {
         }
         const Color accent = pin ? coral : job ? mint : story ? brass : cool;
         const std::string number = std::to_string(i+1);
-        if (hot) box(row,teal,5);
-        label(number,row.x+18,row.center().y,16,hot ? cream : accent,.5f);
-        label(place.name,row.x+42,row.center().y,17,hot ? cream : accent,0,.4f,196);
+        if (hot) box(row,cream,5);
+        label(number,row.x+18,row.center().y,16,hot ? ink : accent,.5f);
+        label(place.name,row.x+42,row.center().y,17,hot ? ink : accent,0,.4f,196);
         if (distance(v,map.point(place.pos))>1) line(map.point(place.pos),v,2,ink);
         disk(v,12,ink);
         if (hot || pin || story || job) {
@@ -595,8 +603,9 @@ void mapScreen(const City& city, const Player& p, const UiState& ui) {
     label("Job",969,582,17,cream);
     diamond({1046,582},8,coral);
     label("Map pin",1066,582,17,cream);
-    shortcut("Click","Pin a place",718,630);
-    shortcut("Right click","Clear pin",973,630);
+    shortcut("Arrows / D-pad","Browse",709,630);
+    shortcut("Enter / Click","Pin",900,630);
+    shortcut("Del / Right click","Clear",1045,630);
     disk({356,26},16,ink);
     label("N",356,26,17,cream,.5f);
     if (!ui.toast.empty() || ui.target.active) {

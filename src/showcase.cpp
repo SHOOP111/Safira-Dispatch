@@ -68,9 +68,14 @@ void tour(Display& display,const std::filesystem::path& output) {
     require(r.pin && ui.target.guidance==Guidance::Pin,"map interaction");
     step({.clearPin=true});
     require(!r.pin,"remove pin");
+    step({.vertical=1});
+    step({.horizontal=1});
+    step(accept);
+    require(r.pin && distance(*r.pin,s.city.places[12].pos)<.1f,"keyboard landmark selection");
+    step({.clearPin=true});
     step(back);
     step({.fleet=true});
-    step({.horizontal=-1});
+    step({.horizontal=-1,.fleet=true});
     require(ui.screen==Screen::Fleet && ui.selected==int(Model::Count)-1,"fleet navigation");
     shot("08-fleet");
     step(back);
@@ -78,7 +83,7 @@ void tour(Display& display,const std::filesystem::path& output) {
     for (int i=0;i<guideCount();++i) {
         require(ui.screen==Screen::Guide && ui.selected==i,"city guide navigation");
         shot("09-guide-"+std::to_string(i));
-        step({.horizontal=1});
+        step({.horizontal=1,.guide=true});
     }
     step(back);
     step({.board=true});

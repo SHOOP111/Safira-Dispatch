@@ -60,7 +60,9 @@ void wheels(const Frame& ground, const Car& car, const Profile& p, float halfWid
                                       .turn(steer).lean(side*pi*0.5f);
             const float width = 0.132f + 0.009f*static_cast<float>(grip);
             const Ring tread = ring(wheel, {0, width, 0}, p.wheel, p.wheel);
-            band(ring(wheel, {0, -width, 0}, p.wheel, p.wheel), tread, rubber, true);
+            const Ring innerWall = ring(wheel, {0, -width, 0}, p.wheel, p.wheel);
+            band(innerWall, tread, rubber, true);
+            underside(innerWall, rubber);
             const Frame hub = wheel.moved({0, width + 0.014f, 0}).turn(car.wheel*side);
             const Color metal = grip ? gold : chrome;
             const float rim = p.wheel*0.63f;
@@ -226,7 +228,9 @@ void accessories(const Frame& body, const Profile& p, Model model, Color coat, b
             break;
         default: break;
     }
-    if ((occupied && model != Model::Wagon) || model == Model::Van) {
+    // Reserve the overhead emblem for the player's car. Traffic vans carry
+    // the same mark on their side panels only, even in a crowded intersection.
+    if (occupied && model != Model::Wagon) {
         const bool taxi = model == Model::Taxi;
         const float height = model == Model::Compact ? 0.065f : 0.028f;
         envelope(roof.moved({taxi ? 0.277f : 0, height, 0}).scaled(taxi ? 0.57f : 1.0f));

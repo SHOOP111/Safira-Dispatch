@@ -88,6 +88,22 @@ void type(const char* text, float x, float y, float size, float limit,
                size*fit,tracking*fit,col);
 }
 
+// Fit a whole paragraph at one size, including under the fallback font.
+template<std::size_t N>
+void paragraph(const std::array<const char*,N>& lines, Vec start, float size,
+               float step, float space, Color col) {
+    const auto font = uiFont();
+    float width = space;
+    for (const auto line : lines) {
+        width = std::max(width,MeasureTextEx(font,line,size,.35f).x);
+    }
+    const float fit = space/width;
+    for (const auto line : lines) {
+        type(line,start.x,start.y,size*fit,space,col,0,.35f*fit);
+        start.y += step;
+    }
+}
+
 // The pictures use a common 416 x 424 print area with x = 0 on its axis.
 // Shift the same primitives back to page coordinates for the binding and keys.
 struct Print {
@@ -141,20 +157,36 @@ struct Print {
 
 constexpr Print page{}, picture{307,114};
 
-void sky(Color top, Color bottom, bool dusk) {
+// Both arcs meet at the tips, leaving the changing sky visible inside the
+// crescent. Local x runs toward the unlit part of the moon.
+void crescent(Vec center, float radius) {
+    constexpr float tilt = -.74f;
+    const Vec offset = direction(tilt)*(.52f*radius);
+    const float angle = std::acos(.26f);
+    Vec outer{}, inner{};
+    for (int i = 0; i <= 32; ++i) {
+        const float t = i/16.f-1;
+        const Vec a = center + direction(tilt+pi+(pi-angle)*t)*radius;
+        const Vec b = center + offset + direction(tilt+pi+angle*t)*radius;
+        if (i) picture.quad(outer,a,b,inner,cream);
+        outer = a;
+        inner = b;
+    }
+}
+
+void sky(Color top, Color bottom, bool dusk, Vec moon = {75,84}) {
     DrawRectangleGradientV(99,114,416,424,top,bottom);
     if (dusk) {
-        picture.dot({75,84},25,cream);
-        picture.dot({84,76},24,top);
+        crescent(moon,24);
         for (int i = 0; i < 16; ++i) {
-            const Vec p{float((i*97)%291-145),float(34+(i*47)%101)};
-            if (distance(p,{78,85}) > 33) picture.rosette(p,i%3 ? 2.f : 5.f,cream);
+            const Vec p{float((i*113)%291-145),float(34+(i*47)%101)};
+            if (distance(p,moon) > 33) picture.rosette(p,i%3 ? 2.f : 5.f,cream);
         }
     } else {
         picture.dot({-87,100},47,fade(cream,41));
         picture.dot({-87,100},39,cream);
         for (int i = 0; i < 3; ++i) {
-            const Vec p{47.f + 31*i,98.f + (i%2 ? 5 : -17)};
+            const Vec p{66.f + 29*i,84.f + (i%2 ? 5 : -17)};
             for (float side : {-1.f,1.f}) {
                 picture.curve(p,p+Vec{3*side,-8},p+Vec{12*side,-6},2.4f,teal);
             }
@@ -467,7 +499,7 @@ void desk(float seconds) {
 
 void council(float seconds) {
     const auto& p = picture;
-    sky(night,coral,true);
+    sky(night,coral,true,{119,80});
     silhouette(237,shadow);
     // A colonnade at dusk and lamplight on an open meeting table.
     p.box(-208,237,416,187,pine);
@@ -515,8 +547,10 @@ void council(float seconds) {
     for (int i = 0; i < 3; ++i) {
         p.line({-43.f+9*i,331.f+9*i},{20.f+9*i,324.f+9*i},2,copper);
     }
-    p.arch(121,424,46,78,copper);
-    p.arch(121,424,40,72,terracotta);
+    p.oval({121,384},46,38,copper);
+    p.box(75,384,92,40,copper);
+    p.oval({121,387},40,35,terracotta);
+    p.box(81,387,80,37,terracotta);
     p.rosette({121,388},21,brass);
     p.dot({121,388},4,cream);
 }
@@ -636,16 +670,12 @@ void drawGuide(int index, float seconds) {
     type(entry.meaning,603,221,29,542,pine);
     page.line({604,259},{1156,259},1.5f,fade(pine,78));
     page.rosette({1156,259},8,terracotta);
-    for (int i = 0; i < 4; ++i) {
-        type(entry.explanation[i],604,300.f+32*i,24,553,ink);
-    }
+    paragraph(entry.explanation,{604,300},24,32,553,ink);
 
     page.box(594,442,574,134,fade(sand,60),12);
     drawPortrait("Layla",{608,458,101,101});
-    type("LAYLA'S NOTES",725,468,15,416,copper,0,2.5f);
-    for (int i = 0; i < 3; ++i) {
-        type(entry.note[i],725,496.f+26*i,20,427,teal);
-    }
+    type("LAYLA'S NOTES",725,468,16,416,berry,0,2.5f);
+    paragraph(entry.note,{725,496},21,26,427,ink);
     navigation(index);
 }
 } // namespace safira

@@ -45,6 +45,7 @@ Screen Game::currentPlay() const {
 void Game::setScreen(Screen next) {
     ui.screen = next;
     ui.selected = ui.scroll = 0;
+    ui.mapSelection = -1;
     ui.options.clear();
     ui.text.clear();
     ui.toast.clear();
@@ -60,7 +61,6 @@ void Game::setScreen(Screen next) {
         case Screen::Pause:
             ui.options = {"Resume","City map","Dispatch board","Journal","How to play",
                           "Return to depot","Save & return to title"};
-            ui.text = "G   Fleet      I   City guide      P   Photo mode";
             break;
         case Screen::Jobs: ui.jobs = jobMenu(run.jobs, session.city, run.player, run.cars); break;
         case Screen::Dialogue: ui.talk = storyTalk(run.story); break;
@@ -100,8 +100,11 @@ void Game::refreshRoute() {
     const auto from = session.run.player.pos;
     const auto& to = ui.target;
     if (!to.active) { ui.path.clear(); return; }
-    if (ui.path.empty() || distance(ui.path.back(),to.pos)>.1f || now_>=nextRoute_) {
-        ui.path = route(session.city, from, to.pos);
+    const bool passed = ui.path.size()>2 && dot(ui.path[1]-from,ui.path[1]-ui.path.front())<=0;
+    if (ui.path.empty() || distance(ui.path.back(),to.pos)>.1f || now_>=nextRoute_ ||
+        passed || motion_.entered || motion_.exited) {
+        const auto& player = session.run.player;
+        ui.path = route(session.city, from, to.pos, player.car<0, player.vel);
         nextRoute_ = now_ + (session.run.player.car < 0 ? .35f : .16f);
     }
     if (ui.path.size() > 1) ui.path.front() = from;
@@ -121,7 +124,9 @@ void Game::prepareUi() {
     refreshRoute();
     ui.hint = motion_.hint;
     if (!run.jobs.active() && ui.story.active && distance(p.pos,ui.story.pos)<=storyRadius) {
-        ui.hint = lengthSq(p.vel)>16 ? "Slow down to meet your contact" : "[E] " + ui.story.title;
+        const auto sep = ui.story.detail.find(" / ");
+        const auto action = sep == std::string::npos ? ui.story.title : ui.story.detail.substr(sep+3);
+        ui.hint = lengthSq(p.vel)>16 ? "Slow down to meet your contact" : "[E] " + action;
     } else if (run.jobs.active() && distance(p.pos,ui.job.pos)<=7.5f && p.car>=0) {
         if (run.jobs.car>=0 && run.jobs.car!=p.car) ui.hint = "Return in your pickup car";
         else if (ui.job.detail.find("Drive through")==std::string::npos)
@@ -237,11 +242,21 @@ void Game::menu(const Input& in) {
     }
     if (screen == Screen::Photo) { shutter = in.accept; return; }
     if (screen == Screen::Map) {
+        constexpr int count = int(Site::Count);
+        if (in.moved || in.click) ui.mapSelection = -1;
+        if (in.horizontal || in.vertical) {
+            int& site = ui.mapSelection;
+            if (site<0) site = in.vertical<0 ? count-1 : in.horizontal ? count/2 : 0;
+            else site = (site + count + in.vertical + in.horizontal*(count/2))%count;
+            audio_.play(Cue::Click);
+        }
         if (in.clearPin) {
             session.run.pin.reset();
             notify("Pin removed.",Cue::Back);
-        } else if (in.click) {
-            if (auto pos = mapPoint(session.city,ui.mouse)) {
+        } else if (in.click || in.accept) {
+            const auto pos = ui.mapSelection<0 ? mapPoint(session.city,ui.mouse) :
+                std::optional<Vec>{session.city.places[ui.mapSelection].pos};
+            if (pos) {
                 session.setPin(*pos);
                 notify("Pin set. Close the map to follow the route.",Cue::Click);
             }

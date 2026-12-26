@@ -173,17 +173,38 @@ struct Access {
 
 using Gates = std::array<Access, 4>;
 
+// Each sidewalk continues straight across the next street on its zebra.
+// These lines form an alternating grid with short crossings (16.5 m) and
+// longer shopfronts (39.5 m). The driving grid has just the centerlines.
+constexpr float walkOffset = 8.25f;
+struct Interval { float lo, hi; };
+
+Interval streetLines(float v, bool walking) {
+    if (!walking) {
+        const float lo = grid(blockAt(v));
+        return {lo, lo + pitch};
+    }
+    const float c = grid(static_cast<int>(std::round((v - margin) / pitch)));
+    const float low = c - walkOffset, high = c + walkOffset;
+    if (v <= low) return {c == grid(0) ? low : high - pitch, low};
+    if (v >= high) return {high, c == grid(blocks) ? high : low + pitch};
+    return {low, high};
+}
+
+Rect cell(Vec p, bool walking) {
+    const Interval x = streetLines(p.x, walking), y = streetLines(p.y, walking);
+    return {x.lo, y.lo, x.hi - x.lo, y.hi - y.lo};
+}
+
 // Most endpoints are on a road or in a doorway. For alley starts, look
 // down each passage and retain the shortest approach to each bordering road.
-Gates approaches(const City& city, Vec p, float radius) {
+Gates approaches(const City& city, Vec p, Rect area, float radius, bool walking) {
     Gates gates{};
-    const int col = blockAt(p.x), row = blockAt(p.y);
-    const Rect area{grid(col), grid(row), pitch, pitch};
     bool found = false;
     auto tryFrom = [&](Vec via) {
         const Vec q = nearest(area, via);
-        const Vec points[] = {{q.x, grid(row)}, {q.x, grid(row + 1)},
-                              {grid(col), q.y}, {grid(col + 1), q.y}};
+        const Vec points[] = {{q.x, area.y}, {q.x, area.y + area.h},
+                              {area.x, q.y}, {area.x + area.w, q.y}};
         for (int i = 0; i < 4; ++i) {
             const float cost = distance(p, via) + distance(via, points[i]);
             if (cost >= gates[i].length || sweep(city, via, points[i] - via, radius).time < 1)
@@ -193,13 +214,24 @@ Gates approaches(const City& city, Vec p, float radius) {
         }
     };
     tryFrom(p);
-    if (found) return gates;
+    if (found) {
+        // Leaving a parked car, step onto the adjacent sidewalk. Going
+        // straight to the far pavement can lead directly through the car.
+        if (walking) {
+            float closest = pitch;
+            for (const auto& g : gates) closest = std::min(closest, g.length);
+            if (closest < 2 || area.w <= 2*walkOffset || area.h <= 2*walkOffset) {
+                for (auto& g : gates) if (g.length > closest + 0.25f) g = {};
+            }
+        }
+        return gates;
+    }
 
     // A body tucked around a rounded corner can see the junction of two
     // alleys even when every straight exit brushes a wall. Step into that
     // junction first, using the same clearance as the rest of the journey.
     const float gap = radius + 0.05f;
-    anyFootprint(city, {area.x, area.y}, {area.x + pitch, area.y + pitch}, 0, [&](Rect box) {
+    anyFootprint(city, {area.x, area.y}, {area.x + area.w, area.y + area.h}, 0, [&](Rect box) {
         for (float x : {box.x - gap, box.x + box.w + gap}) {
             for (float y : {box.y - gap, box.y + box.h + gap}) {
                 const Vec bend{x, y};
@@ -215,8 +247,8 @@ Gates approaches(const City& city, Vec p, float radius) {
 // Compare the two cross streets bracketing the destination. One attains
 // the minimum of |from-x| + |to-x|. Prefer the one closer to the destination
 // so recalculation while moving does not keep shifting the suggested turn.
-float crossStreet(float from, float to) {
-    const float lo = grid(blockAt(to)), hi = lo + pitch;
+float crossStreet(float from, float to, bool walking) {
+    const auto [lo, hi] = streetLines(to, walking);
     const float left = std::abs(from - lo) + (to - lo);
     const float rightCost = std::abs(from - hi) + (hi - to);
     if (left == rightCost) return to - lo <= hi - to ? lo : hi;
@@ -225,7 +257,7 @@ float crossStreet(float from, float to) {
 
 // All streets are through streets. Perpendicular streets intersect directly.
 // Parallel streets need one intervening street at most.
-std::array<Vec, 2> bends(Access a, Access b) {
+std::array<Vec, 2> bends(Access a, Access b, bool walking) {
     const Vec p = a.street, q = b.street;
     if (a.horizontal != b.horizontal) {
         const Vec crossing = a.horizontal ? Vec{q.x, p.y} : Vec{p.x, q.y};
@@ -233,11 +265,11 @@ std::array<Vec, 2> bends(Access a, Access b) {
     }
     if (a.horizontal) {
         if (p.y == q.y) return {p, q};
-        const float x = crossStreet(p.x, q.x);
+        const float x = crossStreet(p.x, q.x, walking);
         return {Vec{x, p.y}, Vec{x, q.y}};
     }
     if (p.x == q.x) return {p, q};
-    const float y = crossStreet(p.y, q.y);
+    const float y = crossStreet(p.y, q.y, walking);
     return {Vec{p.x, y}, Vec{q.x, y}};
 }
 
@@ -256,21 +288,23 @@ void append(std::vector<Vec>& line, Vec p) {
 
 } // namespace
 
-std::vector<Vec> route(const City& city, Vec from, Vec to) {
-    float radius = 1.5f;
-    if (!clear(city, from, radius) || !clear(city, to, radius)) {
-        radius = 0.35f;
-        if (!clear(city, from, radius) || !clear(city, to, radius)) {
-            radius = 0;
-            if (!clear(city, from, radius) || !clear(city, to, radius)) return {};
-        }
-    }
+std::vector<Vec> route(const City& city, Vec from, Vec to, bool walking, Vec velocity) {
+    const auto reachable = [&](float r) { return clear(city, from, r) && clear(city, to, r); };
+    const float radius = !walking && reachable(1.5f) ? 1.5f : reachable(0.35f) ? 0.35f : 0.f;
+    if (radius == 0 && !reachable(0)) return {};
     if (from.x == to.x && from.y == to.y) return {from};
-    // Allow a short, visible final crossing or a cut through a public square.
-    if (distance(from, to) <= pitch && sweep(city, from, to - from, radius).time == 1)
+    const Rect start = cell(from, walking);
+    // Walk straight across an open courtyard. Street crossings should
+    // follow the painted zebras, even between two doors facing each other.
+    const bool courtyard = walking && start.w > 2*walkOffset && start.h > 2*walkOffset
+                           && start.contains(to);
+    const bool local = distance(from, to) <= (walking ? 2.f : roadWidth * 0.5f);
+    if ((local || courtyard) && sweep(city, from, to - from, radius).time == 1)
         return {from, to};
 
-    const Gates starts = approaches(city, from, radius), ends = approaches(city, to, radius);
+    const Gates starts = approaches(city, from, start, radius, walking);
+    const Gates ends = approaches(city, to, cell(to, walking), radius, walking);
+    const Vec heading = lengthSq(velocity) > 0.25f ? unit(velocity) : Vec{};
     std::vector<Vec> result;
     result.reserve(8);
     float best = std::numeric_limits<float>::infinity();
@@ -280,9 +314,16 @@ std::vector<Vec> route(const City& city, Vec from, Vec to) {
             // the road. This also keeps navigation on asphalt between stops.
             const float access = 2.0f * (a.length + b.length);
             if (access >= best) continue;
-            const auto [first, last] = bends(a, b);
+            const auto [first, last] = bends(a, b, walking);
+            // Between equivalent routes, continue on the current street
+            // instead of suggesting a turn at every passing intersection.
+            Vec ahead = first - a.street;
+            if (lengthSq(ahead) < 0.01f) ahead = last - a.street;
+            if (lengthSq(ahead) < 0.01f) ahead = b.street - a.street;
+            const float alignment = dot(unit(ahead), heading);
             const float cost = access + distance(a.street, first)
-                               + distance(first, last) + distance(last, b.street);
+                               + distance(first, last) + distance(last, b.street)
+                               + (1 - alignment) * (walking ? 2.f : 12.f);
             if (cost >= best) continue;
             best = cost;
             result.clear();
@@ -290,6 +331,12 @@ std::vector<Vec> route(const City& city, Vec from, Vec to) {
                 append(result, point);
         }
     }
+    // A vehicle already in a travel lane can aim down the road. Removing
+    // the short perpendicular hop to the centerline prevents a backwards
+    // arrow while a moving car waits for the next route refresh.
+    if (result.size() > 2 && distance(from, result[1]) <= (walking ? 1.f : roadWidth * 0.5f)
+        && sweep(city, from, result[2] - from, radius).time == 1)
+        result.erase(result.begin() + 1);
     return result;
 }
 

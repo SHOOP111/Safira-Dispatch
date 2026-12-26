@@ -96,14 +96,17 @@ Vec project(const View& view, Vec pos, float y = 0) {
     return {p.x, p.y};
 }
 
-// Clip a bearing from the center to the space between HUD panels. The two
-// sloping edges keep the marker clear of the objective card and mini-map.
+// Clip a bearing to the space between HUD panels. The two sloping edges
+// keep the marker clear of the objective card and mini-map.
 constexpr Vec center{640, 360};
-float fit(Vec offset, bool pin) {
-    const float topLeft = pin ? 228.f : 173.f;
-    return std::max({1.f, std::abs(offset.x) / 605.f, -offset.y / 229.f, offset.y / 163.f,
-                     (-0.26f*offset.x - offset.y) / (360 - topLeft + 0.26f*190),
-                     (-0.20f*offset.x + offset.y) / 169.f});
+float topLimit(bool pin) { return 360 - (pin ? 228.f : 173.f) + 0.26f*190; }
+float fit(Vec offset, bool pin, Vec origin = {}) {
+    const Vec d = offset - origin;
+    auto edge = [&](Vec normal, float bound) {
+        return dot(d, normal) / std::max(0.001f, bound - dot(origin, normal));
+    };
+    return std::max({1.f, edge({1,0}, 605), edge({-1,0}, 605), edge({0,-1}, 229),
+                     edge({0,1}, 163), edge({-.26f,-1}, topLimit(pin)), edge({-.20f,1}, 169)});
 }
 
 Vector2 xy(Vec p) { return {p.x, p.y}; }
@@ -158,12 +161,18 @@ void drawBeacon(const View& view, const Target& target) {
     if (!target.active || !view.cutaway) return;
     const float pulse = 0.5f + 0.5f * std::sin(3*view.realSeconds);
     const bool pin = target.guidance == Guidance::Pin;
-    const Vec delta = target.pos - view.focus;
+    // The driving camera leads the player. Use the projected courier as
+    // the origin of the bearing, with a small inset at the HUD boundary.
+    const Vec player = project(view, view.player);
+    Vec origin = player - center;
+    const float clip = fit(origin, pin);
+    if (clip > 1) origin *= 0.98f / clip;
     // A distant point behind the perspective camera projects on the opposite
     // side of the canvas. A short step on the same ground ray gives its true
     // bearing, including at the exact depth of the eye.
-    const bool farAway = lengthSq(delta) > view.radius * view.radius;
-    const Vec offset = farAway ? (project(view, view.focus + unit(delta)*4) - center)*100
+    const bool farAway = lengthSq(target.pos - view.focus) > view.radius * view.radius;
+    const Vec toward = unit(target.pos - view.player);
+    const Vec offset = farAway ? origin + (project(view, view.player + toward*4) - player)*100
                                : project(view, target.pos) - center;
     // Raise the seal above the person or parked car at a nearby stop. Ease
     // the lift out at the edge so it changes into a bearing without jumping.
@@ -172,11 +181,15 @@ void drawBeacon(const View& view, const Target& target) {
     if (!farAway && beyond < 0.45f) {
         const float rise = center.y + offset.y - project(view, target.pos, 2.1f).y;
         const float lift = std::clamp(rise + 27, 38.f, 90.f) + pulse*3;
-        position.y -= lift * (1 - beyond / 0.45f);
+        // Near the top, swing the seal alongside the target as it reaches
+        // the HUD. Simply clamping it would cover the stop and flip the tip.
+        const float top = std::max(-229.f, -topLimit(pin) - 0.26f*offset.x);
+        const float angle = pi * std::clamp(1 - (offset.y - top) / lift, 0.f, 1.f);
+        position += Vec{std::sin(angle), -std::cos(angle)} * (lift * (1 - beyond / 0.45f));
     }
-    position = position / fit(position, pin);
+    position = origin + (position - origin) / fit(position, pin, origin);
     Vec aim = offset - position;
-    if (lengthSq(aim) < 1) aim = offset;
+    if (lengthSq(aim) < 1) aim = offset - origin;
     seal(center + position, unit(aim), accent(target), pulse);
 }
 
